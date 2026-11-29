@@ -1,0 +1,34 @@
+[net]
+git-fetch-with-cli = true
+retry = 3
+
+[resolver]
+incompatible-rust-versions = "fallback"
+
+[target.wasm32-unknown-unknown]
+rustflags = [
+  "-C", "target-feature=+simd128,+atomics,+bulk-memory,+mutable-globals,+nontrapping-fptoint,+sign-ext,+tail-call",
+  "-C", "link-arg=--shared-memory",
+  "-C", "link-arg=--import-memory",
+  "-C", "link-arg=--max-memory=2147483648",
+  "-C", "link-arg=--export-table",
+  "-C", "link-arg=--no-entry",
+  "-C", "panic=abort",
+]
+
+[target.wasm64-unknown-unknown]
+rustflags = [
+  "-C", "target-feature=+simd128,+atomics,+bulk-memory,+mutable-globals,+nontrapping-fptoint,+sign-ext,+tail-call",
+  "-C", "link-arg=--shared-memory",
+  "-C", "link-arg=--import-memory",
+  "-C", "link-arg=--max-memory=4294967296",
+  "-C", "link-arg=--export-table",
+  "-C", "link-arg=--no-entry",
+  "-C", "panic=abort",
+]
+
+[alias]
+wasm-build = "build --profile wasm-release --target wasm32-unknown-unknown -Z build-std=core,panic_abort -p pm-wasm-entry"
+wasm64-build = "build --profile wasm-release --target wasm64-unknown-unknown -Z build-std=core,panic_abort -p pm-wasm-entry"
+check-core = "check --workspace --exclude pm-wasm-entry"
+test-host = "test --workspace --exclude pm-wasm-entry"
