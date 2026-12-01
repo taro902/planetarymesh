@@ -1,0 +1,26 @@
+{
+  "name": "planetarymesh-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm --filter @planetarymesh/browser-shim run typecheck",
+    "build:shim": "pnpm --filter @planetarymesh/browser-shim run build",
+    "verify:budget": "bash scripts/verify_brotli_budget_362kib.sh",
+    "test:browser": "playwright test --config sim-chaos-fmea/browser-matrix/playwright.config.ts",
+    "bench:webgpu": "vitest run bench/rns_crt_vs_ozaki_webgpu.bench.ts bench/viz_65536_nodes_300us_gpu_trace.ts",
+    "dev:serve": "bash scripts/serve_coop_coep_dev.sh"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.56.1",
+    "@webgpu/types": "0.1.64",
+    "esbuild": "0.25.10",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}
