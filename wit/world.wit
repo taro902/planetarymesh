@@ -1,0 +1,37 @@
+package planetarymesh:runtime@0.1.0;
+
+world compute-worker {
+    import sab-types;
+    import telemetry-bridge;
+    export sab-layout;
+    export compute-orchestrator;
+    export opfs-storage;
+}
+
+world network-worker {
+    import sab-types;
+    import crypto-verifier;
+    import telemetry-bridge;
+    export network-transport;
+}
+
+world codec-crypto-worker {
+    import sab-types;
+    import telemetry-bridge;
+    export crypto-verifier;
+}
+
+world render-worker {
+    import sab-types;
+    export telemetry-bridge;
+}
+
+world planetarymesh-runtime {
+    import sab-types;
+    export sab-layout;
+    export compute-orchestrator;
+    export network-transport;
+    export opfs-storage;
+    export crypto-verifier;
+    export telemetry-bridge;
+}

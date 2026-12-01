@@ -1,0 +1,165 @@
+package planetarymesh:runtime@0.1.0;
+
+interface network-transport {
+    use sab-types.{digest128, epoch-id, node-id, object-prefix, sab-offset};
+
+    enum packet-kind {
+        raptorq-bulk,
+        telemetry-ack,
+        dht-vivaldi-gossip,
+        freivalds-projection,
+        checkpoint-marker,
+        canary-challenge,
+        bisection-frame,
+        relay-control,
+        rlnc-recodable,
+        fednova-delta,
+    }
+
+    enum qos-class {
+        bulk,
+        compute,
+        verify,
+        control,
+    }
+
+    enum nat-class {
+        eim-eif-open,
+        eim-adf-restricted,
+        eim-apdf-port-restricted,
+        edm-linear,
+        edm-random-cgnat,
+        udp-blocked,
+    }
+
+    enum nat-fsm-state {
+        idle,
+        stun-probe,
+        lan-direct,
+        direct-punch,
+        port-predict,
+        relay-select,
+        active-direct,
+        active-relayed,
+        dead,
+    }
+
+    enum fec-regime {
+        raptorq-gf256,
+        rlnc-sliding-window,
+    }
+
+    flags wire-flags {
+        priority-preempt,
+        ecn-echo,
+        repair-symbol,
+        entropy-compressed,
+        e2e-cipher-active,
+        relayed-hop,
+    }
+
+    enum transport-error {
+        mtu-exceeded,
+        invalid-version,
+        hop-mac-rejected,
+        hm-mac-pollution-detected,
+        cross-generation-replay,
+        dcsctp-queue-saturated,
+        rank-insufficient,
+        nat-traversal-failed,
+        relay-pool-exhausted,
+        session-revoked,
+    }
+
+    record wire-header {
+        version: u8,
+        kind: packet-kind,
+        control-flags: wire-flags,
+        qos: qos-class,
+        epoch: epoch-id,
+        object-id: object-prefix,
+        block-or-gen: u16,
+        symbol-or-base: u32,
+        block-or-window-count: u16,
+        payload-len: u16,
+        sender-ts-us: u32,
+        hop-mac: u64,
+    }
+
+    record dcsctp-pacing-state {
+        buffered-amount-bytes: u32,
+        low-threshold-bytes: u32,
+        hard-cap-bytes: u32,
+        estimated-bdp-bytes: u32,
+        pacing-rate-bps: u64,
+        quartz-skew-ppm: f32,
+        owd-gradient-ms: f32,
+        loss-ewma: f32,
+    }
+
+    record vivaldi-coord {
+        x0: f32,
+        x1: f32,
+        x2: f32,
+        x3: f32,
+        height-ms: f32,
+        error-est: f32,
+    }
+
+    record peer-link-metrics {
+        peer: node-id,
+        nat: nat-class,
+        fsm: nat-fsm-state,
+        rtt-ms: f32,
+        upload-bps: u64,
+        download-bps: u64,
+        uptime-secs: u64,
+        probe-interval-ms: u32,
+        relayed: bool,
+        relay-peer: option<node-id>,
+        coords: vivaldi-coord,
+    }
+
+    record rlnc-frame-view {
+        generation: u16,
+        base-index: u32,
+        window-width: u8,
+        coeffs-offset: sab-offset,
+        hm-mac-tag: digest128,
+        payload-offset: sab-offset,
+        payload-bytes: u16,
+    }
+
+    record relay-credit-receipt {
+        epoch: epoch-id,
+        object-id: object-prefix,
+        relay-peer: node-id,
+        src-asn: u32,
+        dst-asn: u32,
+        verified-bytes: u64,
+        bilateral-sig-a: list<u8>,
+        bilateral-sig-b: list<u8>,
+    }
+
+    record upload-slice-assignment {
+        peer: node-id,
+        byte-offset: u64,
+        byte-length: u64,
+        effective-upload-bps: u64,
+    }
+
+    encode-wire-header: func(header: wire-header, dst-offset: sab-offset) -> result<u16, transport-error>;
+    decode-wire-header: func(src-offset: sab-offset, frame-bytes: u16) -> result<wire-header, transport-error>;
+    poll-dcsctp-pacing: func(peer: node-id, buffered-amount-bytes: u32) -> result<dcsctp-pacing-state, transport-error>;
+    ingest-owd-sample: func(peer: node-id, sender-ts-us: u32, local-rx-us: u64, loss-observed: bool) -> result<dcsctp-pacing-state, transport-error>;
+    raptorq-encode-symbol: func(object-id: object-prefix, sbn: u16, esi: u32, dst-offset: sab-offset) -> result<u16, transport-error>;
+    raptorq-ingest-symbol: func(header: wire-header, src-offset: sab-offset) -> result<bool, transport-error>;
+    rlnc-encode-symbol: func(object-id: object-prefix, generation: u16, dst-offset: sab-offset) -> result<rlnc-frame-view, transport-error>;
+    rlnc-recode-at-relay: func(object-id: object-prefix, generation: u16, dst-offset: sab-offset) -> result<rlnc-frame-view, transport-error>;
+    rlnc-verify-and-ingest: func(header: wire-header, frame: rlnc-frame-view) -> result<bool, transport-error>;
+    step-nat-fsm: func(peer: node-id, local-nat: nat-class, remote-nat: nat-class, same-public-ip: bool, elapsed-ms: u32) -> result<nat-fsm-state, transport-error>;
+    select-mesh-turn-relay: func(peer-a: node-id, peer-b: node-id) -> result<node-id, transport-error>;
+    record-relay-receipt: func(receipt: relay-credit-receipt) -> result<u64, transport-error>;
+    update-vivaldi-coords: func(remote: vivaldi-coord, observed-rtt-ms: f32) -> vivaldi-coord;
+    compute-upload-slices: func(total-bytes: u64, peers: list<peer-link-metrics>) -> list<upload-slice-assignment>;
+}

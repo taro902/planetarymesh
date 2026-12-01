@@ -1,0 +1,60 @@
+package planetarymesh:runtime@0.1.0;
+
+interface telemetry-bridge {
+    use sab-types.{abi-error, histogram-summary, plane-state, spsc-event-record};
+
+    enum gpu-context-strategy {
+        dual-logical-device,
+        single-device-vsync-fenced,
+    }
+
+    enum viz-lod-tier {
+        full-hz60-p1080,
+        scaled-pid-hz60,
+        half-cadence-hz30,
+        coarse-bin-hz30,
+        suspended-hidden,
+    }
+
+    record frame-budget-telemetry {
+        frame-seq: u32,
+        cpu-swap-us: u16,
+        dma-upload-us: u16,
+        gpu-cull-us: u16,
+        gpu-globe-us: u16,
+        gpu-nodes-us: u16,
+        gpu-arcs-us: u16,
+        gpu-hud-us: u16,
+        total-us: u16,
+        budget-ceiling-us: u16,
+        dynamic-res-scale: f32,
+        active-lod: viz-lod-tier,
+    }
+
+    record flight-recorder-status {
+        head-offset: u32,
+        wrapped-count: u32,
+        anomaly-flagged: bool,
+        encoded-bytes-per-sec: u32,
+    }
+
+    record fallback-transfer-frame {
+        frame-seq: u32,
+        node-count: u32,
+        arc-count: u32,
+        payload: list<u8>,
+    }
+
+    select-gpu-context-strategy: func(safe-vram-bytes: u64, is-mobile-tbdr: bool) -> gpu-context-strategy;
+    push-spsc-event: func(event: spsc-event-record) -> result<bool, abi-error>;
+    drain-spsc-events: func(max-events: u32) -> list<spsc-event-record>;
+    publish-snapshot-plane: func(epoch-seq: u32) -> result<plane-state, abi-error>;
+    acquire-read-plane: func() -> result<plane-state, abi-error>;
+    pack-octahedral-coord: func(lat-deg: f32, lon-deg: f32) -> u32;
+    step-frame-budget-pid: func(telemetry: frame-budget-telemetry, tab-hidden: bool) -> frame-budget-telemetry;
+    submit-histogram-n2: func(frame-seq: u32) -> u8;
+    read-histogram-n2: func(frame-seq: u32) -> option<histogram-summary>;
+    record-flight-sample: func(timestamp-us: u64, kind: u16, metric-a: u32, metric-b: u32) -> flight-recorder-status;
+    export-flight-recorder: func() -> list<u8>;
+    build-fallback-transfer-frame: func(frame-seq: u32) -> result<fallback-transfer-frame, abi-error>;
+}

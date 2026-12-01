@@ -1,0 +1,112 @@
+package planetarymesh:runtime@0.1.0;
+
+interface sab-types {
+    type digest256 = tuple<u64, u64, u64, u64>;
+    type digest128 = tuple<u64, u64>;
+    type node-id = digest256;
+    type epoch-id = u16;
+    type object-prefix = u64;
+    type sab-offset = u32;
+
+    enum worker-role {
+        compute,
+        network,
+        codec-crypto,
+        render,
+        observer,
+    }
+
+    enum abi-error {
+        misaligned-offset,
+        out-of-bounds,
+        ring-full,
+        ring-empty,
+        invalid-plane-state,
+        sab-unavailable,
+        magic-mismatch,
+    }
+
+    record sab-geometry {
+        total-bytes: u32,
+        page-bytes: u32,
+        cache-line-bytes: u32,
+        control-page-offset: u32,
+        plane-state-offset: u32,
+        spsc-head-offset: u32,
+        spsc-tail-offset: u32,
+        flight-head-offset: u32,
+        histogram-ctrl-offset: u32,
+        spsc-ring-offset: u32,
+        spsc-ring-slots: u32,
+        spsc-slot-bytes: u32,
+        flight-ring-offset: u32,
+        flight-ring-bytes: u32,
+        plane0-offset: u32,
+        plane1-offset: u32,
+        plane2-offset: u32,
+        plane-bytes: u32,
+        max-nodes: u32,
+        max-arcs: u32,
+        packed-record-bytes: u32,
+    }
+
+    record plane-state {
+        read-plane: u8,
+        ready-plane: u8,
+        write-plane: u8,
+        dirty: bool,
+        epoch-seq: u32,
+    }
+
+    record spsc-event-record {
+        timestamp-us: u64,
+        event-kind: u16,
+        worker-id: u8,
+        severity: u8,
+        epoch: epoch-id,
+        reserved: u16,
+        payload-a: u64,
+        payload-b: u64,
+    }
+
+    record packed-node-record {
+        oct-uv: u32,
+        status-bits: u32,
+        load-pulse-fp16: u32,
+        spatial-cell: u32,
+    }
+
+    record packed-arc-record {
+        src-dst-idx: u32,
+        bw-proto-phase: u32,
+        apex-loss: u32,
+        start-ts-us: u32,
+    }
+
+    record histogram-summary {
+        frame-seq: u32,
+        visible-nodes: u32,
+        visible-arcs: u32,
+        throttled-nodes: u32,
+        total-tflops-x100: u32,
+        p50-rtt-us: u32,
+        p95-rtt-us: u32,
+        p99-rtt-us: u32,
+        gpu-pass-us: u32,
+        dropped-events: u32,
+        active-disputes: u32,
+        defcon-level: u8,
+        reserved0: u8,
+        reserved1: u16,
+        latency-bins: list<u32>,
+    }
+}
+
+interface sab-layout {
+    use sab-types.{abi-error, plane-state, sab-geometry};
+
+    get-sab-geometry: func() -> sab-geometry;
+    validate-sab-region: func(byte-length: u32, cross-origin-isolated: bool) -> result<sab-geometry, abi-error>;
+    decode-plane-state: func(word: u32) -> result<plane-state, abi-error>;
+    encode-plane-state: func(state: plane-state) -> result<u32, abi-error>;
+}

@@ -1,0 +1,68 @@
+package planetarymesh:runtime@0.1.0;
+
+interface opfs-storage {
+    use sab-types.{digest256, epoch-id, node-id, sab-offset};
+
+    enum storage-error {
+        unaligned-chunk-size,
+        quota-exceeded,
+        digest-mismatch,
+        handle-locked-by-leader,
+        entry-not-found,
+        itp-eviction-detected,
+        parity-insufficient,
+        io-failure,
+    }
+
+    record chunk-descriptor {
+        digest: digest256,
+        byte-size: u32,
+        page-count: u16,
+        raptorq-symbol-count: u16,
+        epoch-birth: epoch-id,
+        reuse-freq: u32,
+        recompute-cost-ms: u32,
+        local-replicas: u16,
+        pinned: bool,
+    }
+
+    record dag-internal-node {
+        node-digest: digest256,
+        child-count: u8,
+        arity-max: u8,
+        page-bytes: u16,
+        total-logical-bytes: u64,
+        epoch-birth: epoch-id,
+        determinism-tier: u8,
+        child-digests: list<digest256>,
+    }
+
+    record quota-status {
+        browser-available-bytes: u64,
+        hard-cap-bytes: u64,
+        used-bytes: u64,
+        utilization-pct: f32,
+        eviction-active: bool,
+    }
+
+    record parity-stripe-set {
+        epoch: epoch-id,
+        cow-group: u8,
+        root-digest: digest256,
+        data-shards: u8,
+        parity-shards: u8,
+        holder-peers: list<node-id>,
+        holder-asns: list<u32>,
+    }
+
+    init-storage-arena: func(browser-available-bytes: u64, is-leader: bool) -> result<quota-status, storage-error>;
+    write-aligned-chunk: func(src-offset: sab-offset, byte-size: u32, epoch: epoch-id, pinned: bool) -> result<chunk-descriptor, storage-error>;
+    read-aligned-chunk: func(digest: digest256, dst-offset: sab-offset) -> result<u32, storage-error>;
+    commit-arity64-dag: func(children: list<digest256>, total-logical-bytes: u64, epoch: epoch-id, determinism-tier: u8) -> result<dag-internal-node, storage-error>;
+    verify-dag-root: func(root-digest: digest256) -> result<bool, storage-error>;
+    query-quota: func() -> quota-status;
+    run-arc-eviction: func(target-free-bytes: u64) -> result<u64, storage-error>;
+    encode-rs-parity-stripe: func(epoch: epoch-id, cow-group: u8, root-digest: digest256, candidates: list<node-id>) -> result<parity-stripe-set, storage-error>;
+    reconstruct-rs-parity-stripe: func(stripe: parity-stripe-set, available-mask: u8, dst-offset: sab-offset) -> result<digest256, storage-error>;
+    trigger-itp-heal: func(missing-digests: list<digest256>) -> result<u32, storage-error>;
+}

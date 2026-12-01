@@ -1,0 +1,179 @@
+package planetarymesh:runtime@0.1.0;
+
+interface compute-orchestrator {
+    use sab-types.{digest256, epoch-id};
+
+    enum hardware-tier {
+        tier0-flagship,
+        tier1-midrange,
+        tier2-unified-soc,
+        tier3-mobile-tbdr,
+        tier4-legacy-integrated,
+    }
+
+    enum calibration-mode {
+        fast-standard,
+        rfp-coarse-plus-async-fine,
+    }
+
+    enum numeric-mode {
+        rns-crt-m8,
+        minami-ozaki-iterative,
+        fp16-bf16-bounded,
+        int4-int8-quantized,
+    }
+
+    enum uber-kernel-id {
+        uber01-rns-crt-gemm-k1024,
+        uber02-garner-mrc-reconstruct-project,
+        uber03-minami-ozaki-iterative-extract,
+        uber04-minami-ozaki-gemm-k256,
+        uber05-fp16-bf16-fused-gemm-epilogue,
+        uber06-int4-int8-group-dequant-gemm,
+        uber07-blocked-ellpack-spmm,
+        uber08-three-bin-deterministic-reduce,
+        uber09-q824-remez-nonlinear-softmax-gelu,
+        uber10-topk-radix-quant-ef21-compress,
+        uber11-adamw-dynamic-step,
+        uber12-wavefront-bvh-ray-philox,
+    }
+
+    enum watermark-level {
+        green,
+        amber,
+        red,
+        emergency,
+    }
+
+    enum lifecycle-state {
+        observer-secondary,
+        active-foreground,
+        thermal-derated,
+        bg-unthrottled,
+        bg-throttled,
+        mem-pressure,
+        frozen-suspended,
+        terminated,
+    }
+
+    enum workload-topology {
+        streaming-fednova-diloco,
+        swarm-kv-inference,
+        work-stealing-dag,
+    }
+
+    enum compute-error {
+        oom-jetsam-guard,
+        tdr-quantum-exceeded,
+        golden-determinism-failed,
+        split-k-overflow,
+        invalid-tile-alignment,
+        device-lost,
+        watermark-emergency,
+        cow-ceiling-exceeded,
+        invalid-cow-group,
+    }
+
+    record timer-calibration-profile {
+        observed-tick-us: u32,
+        mode: calibration-mode,
+        primary-window-ms: f32,
+        fine-window-ms: f32,
+        worst-case-error-pct: f32,
+        boot-budget-ms: f32,
+        fine-calibrated: bool,
+    }
+
+    record hardware-profile {
+        tier: hardware-tier,
+        peak-fp32-tflops: f32,
+        effective-bw-gbps: f32,
+        roofline-ridge: f32,
+        compute-units: u32,
+        subgroup-width: u32,
+        shared-mem-bytes: u32,
+        shared-banks: u32,
+        is-tbdr: bool,
+        safe-vram-bytes: u64,
+        baseline-thermal-us: u32,
+        golden-determinism-ok: bool,
+        timer: timer-calibration-profile,
+    }
+
+    record tile-schedule {
+        tile-m: u32,
+        tile-n: u32,
+        tile-k: u32,
+        micro-m: u32,
+        micro-n: u32,
+        split-k-bound: u32,
+        xor-swizzle-shift: u8,
+        xor-swizzle-mask: u8,
+        pad-words: u8,
+        registers-per-thread: u16,
+        occupancy-pct: u8,
+    }
+
+    record slab-allocation {
+        slab-id: u16,
+        byte-offset: u32,
+        padded-bytes: u32,
+        logical-bytes: u32,
+        cow-group: u8,
+        read-only: bool,
+    }
+
+    record dispatch-descriptor {
+        kernel: uber-kernel-id,
+        numeric: numeric-mode,
+        epoch: epoch-id,
+        microbatch-id: u64,
+        workgroups-x: u32,
+        workgroups-y: u32,
+        workgroups-z: u32,
+        input-a-slab: u16,
+        input-a-offset: u32,
+        input-b-slab: u16,
+        input-b-offset: u32,
+        output-slab: u16,
+        output-offset: u32,
+        dim-m: u32,
+        dim-n: u32,
+        dim-k: u32,
+        quantum-budget-us: u32,
+        override-flags: u32,
+    }
+
+    record thermal-governor-state {
+        drift-ratio: f32,
+        duty-cycle: f32,
+        cool-sleep-us: u32,
+        derating-factor: f32,
+        hmm-throttled-prob: f32,
+    }
+
+    record fednova-shard-delta {
+        epoch: epoch-id,
+        shard-group: u8,
+        local-steps: u32,
+        effective-step-weight: f64,
+        sample-count: u64,
+        staleness-lag: u8,
+        compressed-slab: slab-allocation,
+        root-digest: digest256,
+    }
+
+    run-boot-calibration: func(observed-tick-us: u32, max-storage-binding: u64, max-workgroup-mem: u32, max-invocations: u32, has-subgroups: bool) -> result<hardware-profile, compute-error>;
+    run-async-fine-calibration: func(profile: hardware-profile) -> result<hardware-profile, compute-error>;
+    plan-tile-schedule: func(profile: hardware-profile, numeric: numeric-mode, dim-m: u32, dim-n: u32, dim-k: u32) -> result<tile-schedule, compute-error>;
+    allocate-vram-slab: func(logical-bytes: u32, cow-group: u8) -> result<slab-allocation, compute-error>;
+    free-vram-slab: func(alloc: slab-allocation) -> result<_, compute-error>;
+    freeze-cow-group: func(cow-group: u8) -> result<u64, compute-error>;
+    release-cow-group: func(cow-group: u8) -> result<_, compute-error>;
+    poll-watermark: func() -> watermark-level;
+    prepare-dispatch: func(desc: dispatch-descriptor) -> result<dispatch-descriptor, compute-error>;
+    update-thermal-governor: func(observed-kernel-us: u32, owd-gradient-ms: f32) -> thermal-governor-state;
+    transition-lifecycle: func(target: lifecycle-state) -> lifecycle-state;
+    emit-fednova-shard-delta: func(epoch: epoch-id, shard-group: u8) -> result<fednova-shard-delta, compute-error>;
+    handle-device-lost: func(reason-code: u32) -> result<hardware-tier, compute-error>;
+}

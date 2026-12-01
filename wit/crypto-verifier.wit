@@ -1,0 +1,148 @@
+package planetarymesh:runtime@0.1.0;
+
+interface crypto-verifier {
+    use sab-types.{digest256, epoch-id, node-id, sab-offset};
+
+    enum verify-mode {
+        exact-rns-garner-f61,
+        exact-dyadic-phi-f61,
+        bounded-higham-rademacher,
+    }
+
+    enum bisection-state {
+        committed,
+        dispute-window,
+        bisect-macro-tile,
+        bisect-micro-op,
+        wait-base-witness,
+        committee-adjudicate,
+        prover-slashed,
+        challenger-slashed,
+        timeout-default-slash,
+    }
+
+    enum defcon-status {
+        normal,
+        elevated-audit,
+    }
+
+    enum verify-error {
+        freivalds-mismatch,
+        higham-bound-exceeded,
+        canary-miss-detected,
+        invalid-vrf-proof,
+        invalid-signature,
+        bisection-timeout,
+        invalid-merkle-witness,
+        sybil-gate-rejected,
+        subnet-asn-cap-exceeded,
+        temporal-cohort-cap-exceeded,
+        insufficient-reputation-bond,
+    }
+
+    record hybrid-kex-bundle {
+        x25519-pub: digest256,
+        ml-kem768-encap: list<u8>,
+        epoch: epoch-id,
+    }
+
+    record freivalds-batch-challenge {
+        transcript-seed: digest256,
+        trial-count: u8,
+        layer-count: u16,
+        alpha-scalars-f61: list<u64>,
+        seed-left: digest256,
+        seed-right: digest256,
+    }
+
+    record bilinear-projection-proof {
+        epoch: epoch-id,
+        mode: verify-mode,
+        root-a: digest256,
+        root-b: digest256,
+        root-c: digest256,
+        va-offset: sab-offset,
+        va-bytes: u32,
+        vb-offset: sab-offset,
+        vb-bytes: u32,
+        scalar-sc-f61: list<u64>,
+        producer-sig: list<u8>,
+        cache-sig: list<u8>,
+    }
+
+    record higham-tolerance-params {
+        unit-roundoff: f64,
+        c-safe: f64,
+        inner-dim-k: u32,
+        row-count-m: u32,
+        trial-count: u8,
+    }
+
+    record canary-batch-plan {
+        epoch: epoch-id,
+        real-slices: u32,
+        canary-slices: u32,
+        vrf-output: digest256,
+        vrf-proof: list<u8>,
+        shuffle-seed: digest256,
+    }
+
+    record bisection-round-msg {
+        dispute-id: u64,
+        round-index: u8,
+        level: u8,
+        range-start: u32,
+        range-end: u32,
+        intermediate-roots: list<digest256>,
+        selected-subindex: option<u8>,
+        sender-sig: list<u8>,
+    }
+
+    record one-step-witness {
+        dispute-id: u64,
+        tile-index: u32,
+        step-index: u32,
+        opcode: u32,
+        pre-state-root: digest256,
+        post-state-root: digest256,
+        register-snapshot: list<u32>,
+        operand-values: list<u64>,
+        merkle-proof-bytes: list<u8>,
+    }
+
+    record reputation-record {
+        peer: node-id,
+        score: f32,
+        verified-rep-epochs: u32,
+        rep-epoch-secs: u32,
+        committee-eligible: bool,
+        probation: bool,
+        birth-cohort-window: u64,
+        ipv4-prefix24: u32,
+        asn: u32,
+    }
+
+    record sybil-admission-proof {
+        pubkey: digest256,
+        static-pow-nonce: u64,
+        argon2id-digest: digest256,
+        gpu-puzzle-root: digest256,
+        gpu-freivalds-sc: list<u64>,
+        rtt-anchor-sigs: list<u8>,
+    }
+
+    derive-hybrid-session-keys: func(remote-bundle: hybrid-kex-bundle) -> result<digest256, verify-error>;
+    derive-fiat-shamir-batch-challenge: func(root-a: digest256, root-b: digest256, root-c: digest256, vrf-beacon: digest256, layer-count: u16, trial-count: u8) -> freivalds-batch-challenge;
+    verify-bilinear-freivalds: func(proof: bilinear-projection-proof, challenge: freivalds-batch-challenge) -> result<bool, verify-error>;
+    verify-higham-rademacher: func(residual-offset: sab-offset, norms-offset: sab-offset, params: higham-tolerance-params) -> result<bool, verify-error>;
+    plan-vrf-canary-batch: func(epoch: epoch-id, real-slices: u32, defcon: defcon-status) -> result<canary-batch-plan, verify-error>;
+    verify-canary-outputs: func(plan: canary-batch-plan, output-roots: list<digest256>) -> result<bool, verify-error>;
+    open-bisection-dispute: func(prover: node-id, challenger: node-id, prover-root: digest256, challenger-root: digest256, total-tiles: u32) -> result<u64, verify-error>;
+    step-bisection-round: func(msg: bisection-round-msg) -> result<bisection-state, verify-error>;
+    adjudicate-one-step-witness: func(witness: one-step-witness) -> result<bisection-state, verify-error>;
+    verify-sybil-admission: func(proof: sybil-admission-proof, ipv4-prefix24: u32, asn: u32) -> result<reputation-record, verify-error>;
+    advance-reputation: func(record-in: reputation-record, verified-work-ratio: f32) -> reputation-record;
+    slash-byzantine-peer: func(peer: node-id, reason: verify-error) -> digest256;
+    evaluate-defcon-breaker: func(failed-audits-window: u32, active-peers: u32) -> defcon-status;
+    select-diverse-committee: func(candidates: list<reputation-record>, committee-size: u8, beacon: digest256) -> result<list<node-id>, verify-error>;
+}
