@@ -1,0 +1,16 @@
+[package]
+name = "pm-abi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "pm_abi"
+path = "src/lib.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
