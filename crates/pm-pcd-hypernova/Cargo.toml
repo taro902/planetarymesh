@@ -1,0 +1,14 @@
+[package]
+name = "pm-pcd-hypernova"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-zk-sumcheck = { path = "../pm-zk-sumcheck" }
+pm-consensus-dag = { path = "../pm-consensus-dag" }
+pm-recursive-ivc = { path = "../pm-recursive-ivc" }
+
+[lints]
+workspace = true
