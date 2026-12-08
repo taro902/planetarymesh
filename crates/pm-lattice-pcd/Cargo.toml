@@ -1,0 +1,16 @@
+[package]
+name = "pm-lattice-pcd"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-pcd-hypernova = { path = "../pm-pcd-hypernova" }
+pm-webgpu-prover = { path = "../pm-webgpu-prover" }
+
+[lints]
+workspace = true
