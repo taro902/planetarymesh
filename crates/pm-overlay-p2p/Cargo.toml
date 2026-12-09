@@ -1,0 +1,19 @@
+[package]
+name = "pm-overlay-p2p"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "pm_overlay_p2p"
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-fec-transport = { path = "../pm-fec-transport" }
+pm-numerics = { path = "../pm-numerics" }
+
+[lints]
+workspace = true
