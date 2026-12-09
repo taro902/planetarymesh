@@ -1,0 +1,290 @@
+use alloc::vec::Vec;
+
+use crate::RlnDhtError;
+use crate::pq_kademlia_table::{PqKademliaTable, blake3_hash_domain_bytes};
+
+pub const P61: u64 = (1u64 << 61) - 1;
+
+const DOMAIN_RLN_ID_COM: u32 = 0x524C_4E01;
+const DOMAIN_RLN_SLOPE: u32 = 0x524C_4E02;
+const DOMAIN_RLN_NULLIFIER: u32 = 0x524C_4E03;
+const DOMAIN_RLN_SIGNAL: u32 = 0x524C_4E04;
+
+pub const fn fp61_add(a: u64, b: u64) -> u64 {
+    let s = (a % P61) + (b % P61);
+    let folded = (s & P61) + (s >> 61);
+    if folded >= P61 {
+        folded - P61
+    } else {
+        folded
+    }
+}
+
+pub const fn fp61_neg(a: u64) -> u64 {
+    let r = a % P61;
+    if r == 0 { 0 } else { P61 - r }
+}
+
+pub const fn fp61_sub(a: u64, b: u64) -> u64 {
+    fp61_add(a, fp61_neg(b))
+}
+
+pub const fn fp61_mul(a: u64, b: u64) -> u64 {
+    let prod = ((a % P61) as u128) * ((b % P61) as u128);
+    let lo = (prod as u64) & P61;
+    let hi = (prod >> 61) as u64;
+    let s = lo + hi;
+    let folded = (s & P61) + (s >> 61);
+    if folded >= P61 {
+        folded - P61
+    } else {
+        folded
+    }
+}
+
+pub const fn fp61_pow(base: u64, mut exp: u64) -> u64 {
+    let mut acc: u64 = 1;
+    let mut cur: u64 = base % P61;
+    while exp > 0 {
+        if (exp & 1) == 1 {
+            acc = fp61_mul(acc, cur);
+        }
+        cur = fp61_mul(cur, cur);
+        exp >>= 1;
+    }
+    acc
+}
+
+pub fn fp61_inv(a: u64) -> Result<u64, RlnDhtError> {
+    let r = a % P61;
+    if r == 0 {
+        return Err(RlnDhtError::ZeroDenominator);
+    }
+    Ok(fp61_pow(r, P61 - 2))
+}
+
+fn hash_to_fp61(domain: u32, data: &[u8]) -> u64 {
+    let digest = blake3_hash_domain_bytes(domain, data);
+    let raw = u64::from_le_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+    ]);
+    raw % P61
+}
+
+pub fn rln_identity_commitment(a0: u64) -> Result<u64, RlnDhtError> {
+    if a0 == 0 || a0 >= P61 {
+        return Err(RlnDhtError::InvalidSecretElement);
+    }
+    Ok(hash_to_fp61(DOMAIN_RLN_ID_COM, &a0.to_le_bytes()))
+}
+
+pub fn rln_epoch_slope(a0: u64, epoch: u64) -> Result<u64, RlnDhtError> {
+    if a0 == 0 || a0 >= P61 {
+        return Err(RlnDhtError::InvalidSecretElement);
+    }
+    let mut buf = [0u8; 16];
+    buf[0..8].copy_from_slice(&a0.to_le_bytes());
+    buf[8..16].copy_from_slice(&epoch.to_le_bytes());
+    let slope = hash_to_fp61(DOMAIN_RLN_SLOPE, &buf);
+    Ok(if slope == 0 { 1 } else { slope })
+}
+
+pub fn rln_epoch_nullifier(a1: u64) -> u64 {
+    hash_to_fp61(DOMAIN_RLN_NULLIFIER, &a1.to_le_bytes())
+}
+
+pub fn rln_signal_hash(message: &[u8]) -> u64 {
+    hash_to_fp61(DOMAIN_RLN_SIGNAL, message)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RlnProofSignal {
+    pub epoch: u64,
+    pub nullifier: u64,
+    pub x_signal: u64,
+    pub y_share: u64,
+    pub identity_commitment: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RlnSlashReceipt {
+    pub epoch: u64,
+    pub nullifier: u64,
+    pub recovered_a0: u64,
+    pub recovered_a1: u64,
+    pub verified_commitment: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RlnVerifyOutcome {
+    AcceptedAnonymous,
+    DuplicateReplayIgnored,
+    SlashedSpammer(RlnSlashReceipt),
+}
+
+pub fn generate_rln_signal(
+    a0: u64,
+    epoch: u64,
+    message: &[u8],
+) -> Result<RlnProofSignal, RlnDhtError> {
+    let identity_commitment = rln_identity_commitment(a0)?;
+    let a1 = rln_epoch_slope(a0, epoch)?;
+    let nullifier = rln_epoch_nullifier(a1);
+    let x_signal = rln_signal_hash(message);
+    let y_share = fp61_add(a0, fp61_mul(a1, x_signal));
+    Ok(RlnProofSignal {
+        epoch,
+        nullifier,
+        x_signal,
+        y_share,
+        identity_commitment,
+    })
+}
+
+pub fn recover_secret_from_double_signal(
+    s1: RlnProofSignal,
+    s2: RlnProofSignal,
+) -> Result<RlnSlashReceipt, RlnDhtError> {
+    if s1.epoch != s2.epoch {
+        return Err(RlnDhtError::EpochMismatch);
+    }
+    if s1.nullifier != s2.nullifier {
+        return Err(RlnDhtError::NullifierMismatch);
+    }
+    if s1.x_signal == s2.x_signal {
+        return Err(RlnDhtError::IdenticalSignalNotSlashable);
+    }
+    if s1.x_signal >= P61 || s2.x_signal >= P61 || s1.y_share >= P61 || s2.y_share >= P61 {
+        return Err(RlnDhtError::NonCanonicalFieldElement);
+    }
+
+    let den = fp61_sub(s2.x_signal, s1.x_signal);
+    let inv_den = fp61_inv(den)?;
+    let num_a0 = fp61_sub(
+        fp61_mul(s1.y_share, s2.x_signal),
+        fp61_mul(s2.y_share, s1.x_signal),
+    );
+    let recovered_a0 = fp61_mul(num_a0, inv_den);
+    let recovered_a1 = fp61_mul(fp61_sub(s2.y_share, s1.y_share), inv_den);
+
+    let com_check = rln_identity_commitment(recovered_a0)?;
+    let null_check = rln_epoch_nullifier(recovered_a1);
+    if com_check != s1.identity_commitment || null_check != s1.nullifier {
+        return Err(RlnDhtError::CommitmentVerificationFailed);
+    }
+
+    Ok(RlnSlashReceipt {
+        epoch: s1.epoch,
+        nullifier: s1.nullifier,
+        recovered_a0,
+        recovered_a1,
+        verified_commitment: com_check,
+    })
+}
+
+pub struct RlnEpochVerifier {
+    seen_signals: Vec<RlnProofSignal>,
+}
+
+impl Default for RlnEpochVerifier {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RlnEpochVerifier {
+    pub fn new() -> Self {
+        Self {
+            seen_signals: Vec::new(),
+        }
+    }
+
+    pub fn submit_signal(
+        &mut self,
+        sig: RlnProofSignal,
+        dht: &mut PqKademliaTable,
+    ) -> Result<RlnVerifyOutcome, RlnDhtError> {
+        if sig.x_signal >= P61 || sig.y_share >= P61 || sig.nullifier >= P61 {
+            return Err(RlnDhtError::NonCanonicalFieldElement);
+        }
+        if let Some(&prev) = self
+            .seen_signals
+            .iter()
+            .find(|s| s.epoch == sig.epoch && s.nullifier == sig.nullifier)
+        {
+            if prev.x_signal == sig.x_signal && prev.y_share == sig.y_share {
+                return Ok(RlnVerifyOutcome::DuplicateReplayIgnored);
+            }
+            let receipt = recover_secret_from_double_signal(prev, sig)?;
+            dht.slash_and_prune_by_commitment(receipt.verified_commitment);
+            return Ok(RlnVerifyOutcome::SlashedSpammer(receipt));
+        }
+        self.seen_signals.push(sig);
+        Ok(RlnVerifyOutcome::AcceptedAnonymous)
+    }
+
+    pub fn evict_old_epochs(&mut self, min_epoch: u64) {
+        self.seen_signals.retain(|s| s.epoch >= min_epoch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pq_kademlia_table::{KadPeerEntry, NodeId256};
+
+    #[test]
+    fn verify_zk_rln_1signal_anonymity_and_2signal_deterministic_slashing() -> Result<(), RlnDhtError> {
+        let local_id = NodeId256([0x10u8; 32]);
+        let mut dht = PqKademliaTable::new(local_id);
+        let mut verifier = RlnEpochVerifier::new();
+
+        let honest_a0: u64 = 0x0A1B_2C3D_4E5F_6071 % P61;
+        let spammer_a0: u64 = 0x1928_3746_5564_7382 % P61;
+
+        let honest_com = rln_identity_commitment(honest_a0)?;
+        let spammer_com = rln_identity_commitment(spammer_a0)?;
+
+        dht.insert_or_touch(KadPeerEntry {
+            node_id: NodeId256([0x20u8; 32]),
+            rln_identity_commitment: honest_com,
+            last_seen_epoch: 1,
+            endpoint_hash: 1,
+        })?;
+        dht.insert_or_touch(KadPeerEntry {
+            node_id: NodeId256([0x30u8; 32]),
+            rln_identity_commitment: spammer_com,
+            last_seen_epoch: 1,
+            endpoint_hash: 2,
+        })?;
+
+        let h_ep1 = generate_rln_signal(honest_a0, 1, b"honest-query-epoch-1")?;
+        let h_ep2 = generate_rln_signal(honest_a0, 2, b"honest-query-epoch-2")?;
+        assert_ne!(h_ep1.nullifier, h_ep2.nullifier);
+        assert_eq!(verifier.submit_signal(h_ep1, &mut dht)?, RlnVerifyOutcome::AcceptedAnonymous);
+        assert_eq!(verifier.submit_signal(h_ep1, &mut dht)?, RlnVerifyOutcome::DuplicateReplayIgnored);
+        assert_eq!(verifier.submit_signal(h_ep2, &mut dht)?, RlnVerifyOutcome::AcceptedAnonymous);
+        assert!(!dht.is_slashed(honest_com));
+
+        let sp_1 = generate_rln_signal(spammer_a0, 1, b"sybil-spam-msg-alpha")?;
+        let sp_2 = generate_rln_signal(spammer_a0, 1, b"sybil-spam-msg-beta")?;
+        assert_eq!(sp_1.nullifier, sp_2.nullifier);
+        assert_ne!(sp_1.x_signal, sp_2.x_signal);
+
+        assert_eq!(verifier.submit_signal(sp_1, &mut dht)?, RlnVerifyOutcome::AcceptedAnonymous);
+        let outcome = verifier.submit_signal(sp_2, &mut dht)?;
+        match outcome {
+            RlnVerifyOutcome::SlashedSpammer(receipt) => {
+                assert_eq!(receipt.recovered_a0, spammer_a0);
+                assert_eq!(receipt.verified_commitment, spammer_com);
+            }
+            RlnVerifyOutcome::AcceptedAnonymous | RlnVerifyOutcome::DuplicateReplayIgnored => {
+                return Err(RlnDhtError::CommitmentVerificationFailed);
+            }
+        }
+        assert!(dht.is_slashed(spammer_com));
+        assert_eq!(dht.total_peers(), 1);
+        assert!(dht.verify_bucket_invariants());
+        Ok(())
+    }
+}

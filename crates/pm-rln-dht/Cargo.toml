@@ -1,0 +1,15 @@
+[package]
+name = "pm-rln-dht"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-pq-sig-mixnet = { path = "../pm-pq-sig-mixnet" }
+
+[lints]
+workspace = true
