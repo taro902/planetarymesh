@@ -1,0 +1,13 @@
+[package]
+name = "pm-consensus-dag"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-zk-sumcheck = { path = "../pm-zk-sumcheck" }
+
+[lints]
+workspace = true
