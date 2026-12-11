@@ -1,0 +1,15 @@
+[package]
+name = "pm-mpc-fss"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-mpc-pcg = { path = "../pm-mpc-pcg" }
+
+[lints]
+workspace = true
