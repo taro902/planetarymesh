@@ -1,0 +1,13 @@
+[package]
+name = "pm-pq-onion"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-fec-transport = { path = "../pm-fec-transport" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+
+[lints]
+workspace = true

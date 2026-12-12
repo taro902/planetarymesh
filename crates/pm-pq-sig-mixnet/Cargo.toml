@@ -1,0 +1,15 @@
+[package]
+name = "pm-pq-sig-mixnet"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-pq-onion = { path = "../pm-pq-onion" }
+pm-consensus-dag = { path = "../pm-consensus-dag" }
+
+[lints]
+workspace = true
