@@ -1,0 +1,15 @@
+[package]
+name = "pm-mla-latent"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-ternary-kv = { path = "../pm-ternary-kv" }
+
+[lints]
+workspace = true

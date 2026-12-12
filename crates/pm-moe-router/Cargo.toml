@@ -1,0 +1,15 @@
+[package]
+name = "pm-moe-router"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-scheduler = { path = "../pm-scheduler" }
+
+[lints]
+workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "pm-ternary-kv"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-tlsf-vram = { path = "../pm-tlsf-vram" }
+
+[lints]
+workspace = true
