@@ -1,0 +1,16 @@
+[package]
+name = "pm-eagle-disagg"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-scheduler = { path = "../pm-scheduler" }
+pm-mla-latent = { path = "../pm-mla-latent" }
+
+[lints]
+workspace = true

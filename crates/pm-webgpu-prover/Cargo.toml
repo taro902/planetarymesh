@@ -1,0 +1,15 @@
+[package]
+name = "pm-webgpu-prover"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-zk-sumcheck = { path = "../pm-zk-sumcheck" }
+pm-pcd-hypernova = { path = "../pm-pcd-hypernova" }
+
+[lints]
+workspace = true
