@@ -1,0 +1,45 @@
+[package]
+name = "pm-wasm-entry"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "pm_wasm_entry"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+pm-pq-onion = { path = "../pm-pq-onion" }
+pm-ternary-kv = { path = "../pm-ternary-kv" }
+pm-pcd-hypernova = { path = "../pm-pcd-hypernova" }
+pm-mpc-pcg = { path = "../pm-mpc-pcg" }
+pm-mpc-rss = { path = "../pm-mpc-rss" }
+pm-recursive-ivc = { path = "../pm-recursive-ivc" }
+pm-moe-router = { path = "../pm-moe-router" }
+pm-abi = { path = "../pm-abi" }
+pm-fec-transport = { path = "../pm-fec-transport" }
+pm-numerics = { path = "../pm-numerics" }
+pm-opfs-dag = { path = "../pm-opfs-dag" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-profiler = { path = "../pm-profiler" }
+pm-scheduler = { path = "../pm-scheduler" }
+pm-telemetry-lockfree = { path = "../pm-telemetry-lockfree" }
+pm-tlsf-vram = { path = "../pm-tlsf-vram" }
+pm-verify-adversarial = { path = "../pm-verify-adversarial" }
+pm-consensus-dag = { path = "../pm-consensus-dag" }
+pm-wgsl-jit = { path = "../pm-wgsl-jit" }
+pm-zk-sumcheck = { path = "../pm-zk-sumcheck" }
+pm-mla-latent = { path = "../pm-mla-latent" }
+pm-eagle-disagg = { path = "../pm-eagle-disagg" }
+pm-webgpu-prover = { path = "../pm-webgpu-prover" }
+pm-mpc-fss = { path = "../pm-mpc-fss" }
+pm-pq-sig-mixnet = { path = "../pm-pq-sig-mixnet" }
+pm-rln-dht = { path = "../pm-rln-dht" }
+pm-lattice-pcd = { path = "../pm-lattice-pcd" }
+pm-lora-pir-rag = { path = "../pm-lora-pir-rag" }
+
+[lints]
+workspace = true
