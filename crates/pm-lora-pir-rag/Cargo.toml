@@ -1,0 +1,17 @@
+[package]
+name = "pm-lora-pir-rag"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-mpc-fss = { path = "../pm-mpc-fss" }
+pm-ternary-kv = { path = "../pm-ternary-kv" }
+pm-opfs-dag = { path = "../pm-opfs-dag" }
+
+[lints]
+workspace = true
