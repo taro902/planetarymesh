@@ -1,0 +1,20 @@
+[package]
+name = "pm-verify-adversarial"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "pm_verify_adversarial"
+path = "src/lib.rs"
+
+[dependencies]
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-scheduler = { path = "../pm-scheduler" }
+
+[lints]
+workspace = true

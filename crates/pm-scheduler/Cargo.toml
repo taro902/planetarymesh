@@ -1,0 +1,23 @@
+[package]
+name = "pm-scheduler"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "pm_scheduler"
+path = "src/lib.rs"
+
+[dependencies]
+pm-ternary-kv = { path = "../pm-ternary-kv" }
+pm-abi = { path = "../pm-abi" }
+pm-numerics = { path = "../pm-numerics" }
+pm-opfs-dag = { path = "../pm-opfs-dag" }
+pm-overlay-p2p = { path = "../pm-overlay-p2p" }
+pm-profiler = { path = "../pm-profiler" }
+pm-tlsf-vram = { path = "../pm-tlsf-vram" }
+
+[lints]
+workspace = true
