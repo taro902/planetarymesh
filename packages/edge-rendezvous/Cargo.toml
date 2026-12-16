@@ -1,0 +1,18 @@
+[package]
+name = "edge-rendezvous"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[[bin]]
+name = "edge-rendezvous"
+path = "src/main.rs"
+
+[dependencies]
+pm-abi = { path = "../../crates/pm-abi" }
+pm-overlay-p2p = { path = "../../crates/pm-overlay-p2p" }
+
+[lints]
+workspace = true
