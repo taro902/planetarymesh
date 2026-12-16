@@ -1,0 +1,119 @@
+export const OBSERVER_CHANNEL_NAME = "planetarymesh_observer_channel";
+
+export interface ObserverTelemetrySnapshot {
+  readonly epochSeq: number;
+  readonly frameSeq: number;
+  readonly visibleNodes: number;
+  readonly visibleArcs: number;
+  readonly gpuPassTotalUs: number;
+  readonly defconLevel: number;
+  readonly activeTier: number;
+  readonly activeTabsCount: number;
+}
+
+interface ChannelEnvelope {
+  readonly kind: "telemetry_snapshot" | "tab_heartbeat";
+  readonly tabId: string;
+  readonly timestampMs: number;
+  readonly payload?: ObserverTelemetrySnapshot;
+}
+
+export class ObserverReadonlyChannel {
+  private readonly tabId: string;
+  private readonly channel: BroadcastChannel | null;
+  private readonly peersSeenMs = new Map<string, number>();
+  private latestSnapshot: ObserverTelemetrySnapshot | null = null;
+  private readonly snapshotListeners: Array<(snap: ObserverTelemetrySnapshot) => void> = [];
+
+  public constructor(tabId: string) {
+    this.tabId = tabId;
+    this.peersSeenMs.set(tabId, Date.now());
+    this.channel =
+      typeof BroadcastChannel === "function" ? new BroadcastChannel(OBSERVER_CHANNEL_NAME) : null;
+    if (this.channel !== null) {
+      this.channel.onmessage = (ev: MessageEvent<unknown>) => {
+        this.handleMessage(ev.data);
+      };
+    }
+  }
+
+  public publishTelemetry(snapshot: ObserverTelemetrySnapshot): void {
+    this.latestSnapshot = snapshot;
+    if (this.channel === null) {
+      return;
+    }
+    const env: ChannelEnvelope = {
+      kind: "telemetry_snapshot",
+      tabId: this.tabId,
+      timestampMs: Date.now(),
+      payload: snapshot,
+    };
+    this.channel.postMessage(env);
+  }
+
+  public sendTabHeartbeat(): void {
+    const now = Date.now();
+    this.peersSeenMs.set(this.tabId, now);
+    this.pruneStaleTabs(now);
+    if (this.channel === null) {
+      return;
+    }
+    const env: ChannelEnvelope = {
+      kind: "tab_heartbeat",
+      tabId: this.tabId,
+      timestampMs: now,
+    };
+    this.channel.postMessage(env);
+  }
+
+  public getActiveTabsCount(): number {
+    this.pruneStaleTabs(Date.now());
+    return Math.max(1, this.peersSeenMs.size);
+  }
+
+  public getLatestSnapshot(): ObserverTelemetrySnapshot | null {
+    return this.latestSnapshot;
+  }
+
+  public onSnapshot(listener: (snap: ObserverTelemetrySnapshot) => void): () => void {
+    this.snapshotListeners.push(listener);
+    return () => {
+      const idx = this.snapshotListeners.indexOf(listener);
+      if (idx >= 0) {
+        this.snapshotListeners.splice(idx, 1);
+      }
+    };
+  }
+
+  public close(): void {
+    if (this.channel !== null) {
+      this.channel.close();
+    }
+  }
+
+  private handleMessage(raw: unknown): void {
+    if (typeof raw !== "object" || raw === null) {
+      return;
+    }
+    const msg = raw as Partial<ChannelEnvelope>;
+    if (typeof msg.tabId !== "string" || typeof msg.timestampMs !== "number") {
+      return;
+    }
+    this.peersSeenMs.set(msg.tabId, msg.timestampMs);
+    this.pruneStaleTabs(Date.now());
+    if (msg.kind === "telemetry_snapshot" && msg.payload !== undefined) {
+      this.latestSnapshot = msg.payload;
+      for (const fn of this.snapshotListeners) {
+        fn(msg.payload);
+      }
+    }
+  }
+
+  private pruneStaleTabs(nowMs: number): void {
+    for (const [id, lastMs] of this.peersSeenMs.entries()) {
+      if (id !== this.tabId && nowMs - lastMs > 15000) {
+        this.peersSeenMs.delete(id);
+      }
+    }
+  }
+}
