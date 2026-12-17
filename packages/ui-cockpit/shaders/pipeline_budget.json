@@ -1,0 +1,65 @@
+{
+  "total_budget_us": 300,
+  "frame_budget_60hz_us": 16666.6667,
+  "frame_budget_percent": 1.8,
+  "hidden_tab_budget_us": 0,
+  "readback_ring_depth": 2,
+  "readback_bytes_per_frame": 4,
+  "max_canvas_width": 1920,
+  "max_canvas_height": 1080,
+  "max_dpr": 1.5,
+  "sab_plane_bytes": 1310720,
+  "max_nodes": 65536,
+  "max_arcs": 16384,
+  "uniform_buffer_bytes": 192,
+  "passes": [
+    {
+      "id": 1,
+      "name": "cull_indirect",
+      "shader": "pass_01_cull_indirect.wgsl",
+      "budget_us": 18,
+      "kind": "compute",
+      "entry_points": ["reset_indirect_args", "cull_nodes", "cull_arcs"]
+    },
+    {
+      "id": 2,
+      "name": "globe_projection",
+      "shader": "pass_02_globe_projection.wgsl",
+      "budget_us": 34,
+      "kind": "render",
+      "entry_points": ["vs_fullscreen", "fs_globe_projection"]
+    },
+    {
+      "id": 3,
+      "name": "great_circle_arcs",
+      "shader": "pass_03_great_circle_arcs.wgsl",
+      "budget_us": 68,
+      "kind": "render_indirect",
+      "entry_points": ["vs_arc", "fs_arc"]
+    },
+    {
+      "id": 4,
+      "name": "instanced_nodes",
+      "shader": "pass_04_instanced_nodes.wgsl",
+      "budget_us": 74,
+      "kind": "render_indirect",
+      "entry_points": ["vs_node", "fs_node"]
+    },
+    {
+      "id": 5,
+      "name": "telemetry_overlays",
+      "shader": "pass_05_telemetry_overlays.wgsl",
+      "budget_us": 58,
+      "kind": "render",
+      "entry_points": ["vs_overlay", "fs_overlay"]
+    },
+    {
+      "id": 6,
+      "name": "msdf_text_and_pick",
+      "shader": "pass_06_msdf_text_and_pick.wgsl",
+      "budget_us": 48,
+      "kind": "render_and_compute_pick",
+      "entry_points": ["vs_msdf_glyph", "fs_msdf_glyph", "reset_pick_atomic", "pick_node_atomic"]
+    }
+  ]
+}
