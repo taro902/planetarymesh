@@ -1,0 +1,71 @@
+free c: channel.
+
+type skey.
+type pkey.
+type epoch.
+type objid.
+type asn.
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
+
+free ep_cur: epoch.
+free asn_a: asn.
+free asn_b: asn.
+
+event SchedulerAuthorizeJob(epoch, objid, pkey, pkey).
+event PeerASendViaRelay(epoch, objid, pkey, pkey, pkey).
+event PeerBDeliverViaRelay(epoch, objid, pkey, pkey, pkey).
+event CreditLedgerAccept(epoch, objid, pkey, pkey, pkey).
+
+query e: epoch, o: objid, pkR: pkey, pkA: pkey, pkB: pkey;
+  event(CreditLedgerAccept(e, o, pkR, pkA, pkB)) ==>
+    (event(SchedulerAuthorizeJob(e, o, pkA, pkB)) &&
+     event(PeerASendViaRelay(e, o, pkR, pkA, pkB)) &&
+     event(PeerBDeliverViaRelay(e, o, pkR, pkA, pkB))).
+
+let Scheduler(skSched: skey, pkA: pkey, pkB: pkey) =
+  new obj: objid;
+  event SchedulerAuthorizeJob(ep_cur, obj, pkA, pkB);
+  let cert = sign((ep_cur, obj, pkA, pkB), skSched) in
+  out(c, (obj, cert)).
+
+let PeerA(skA: skey, pkSched: pkey, pkB: pkey, pkR: pkey) =
+  in(c, (obj: objid, job_cert: bitstring));
+  let (=ep_cur, =obj, =pk(skA), =pkB) = checksign(job_cert, pkSched) in
+  event PeerASendViaRelay(ep_cur, obj, pkR, pk(skA), pkB);
+  let sigA = sign((ep_cur, obj, pkR, pk(skA), pkB, asn_a, asn_b), skA) in
+  out(c, (obj, job_cert, sigA)).
+
+let PeerB(skB: skey, pkSched: pkey, pkA: pkey, pkR: pkey) =
+  in(c, (obj: objid, job_cert: bitstring, sigA: bitstring));
+  let (=ep_cur, =obj, =pkA, =pk(skB)) = checksign(job_cert, pkSched) in
+  let (=ep_cur, =obj, =pkR, =pkA, =pk(skB), =asn_a, =asn_b) = checksign(sigA, pkA) in
+  event PeerBDeliverViaRelay(ep_cur, obj, pkR, pkA, pk(skB));
+  let sigB = sign((ep_cur, obj, pkR, pkA, pk(skB), asn_a, asn_b), skB) in
+  out(c, (obj, job_cert, sigA, sigB)).
+
+let CreditLedger(pkSched: pkey, pkA: pkey, pkB: pkey, pkR: pkey) =
+  in(c, (obj: objid, job_cert: bitstring, sigA: bitstring, sigB: bitstring));
+  let (=ep_cur, =obj, =pkA, =pkB) = checksign(job_cert, pkSched) in
+  let (=ep_cur, =obj, =pkR, =pkA, =pkB, =asn_a, =asn_b) = checksign(sigA, pkA) in
+  let (=ep_cur, =obj, =pkR, =pkA, =pkB, =asn_a, =asn_b) = checksign(sigB, pkB) in
+  event CreditLedgerAccept(ep_cur, obj, pkR, pkA, pkB).
+
+process
+  new skSched: skey;
+  new skA: skey;
+  new skB: skey;
+  new skR: skey;
+  let pkSched = pk(skSched) in
+  let pkA = pk(skA) in
+  let pkB = pk(skB) in
+  let pkR = pk(skR) in
+  out(c, (pkSched, pkA, pkB, pkR, skR));
+  (
+    (!Scheduler(skSched, pkA, pkB)) |
+    (!PeerA(skA, pkSched, pkB, pkR)) |
+    (!PeerB(skB, pkSched, pkA, pkR)) |
+    (!CreditLedger(pkSched, pkA, pkB, pkR))
+  )

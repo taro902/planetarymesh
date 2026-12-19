@@ -1,0 +1,85 @@
+free c: channel.
+
+type mackey.
+type enc_key.
+type epoch.
+type objid.
+type gen.
+type coeff.
+type sym_idx.
+type hm_tag.
+
+fun chacha_ctr(bitstring, enc_key, epoch, objid, gen, sym_idx): bitstring.
+reduc forall p: bitstring, k: enc_key, e: epoch, o: objid, g: gen, i: sym_idx;
+  chacha_dec(chacha_ctr(p, k, e, o, g, i), k, e, o, g, i) = p.
+
+fun hm_basis_tag(mackey, epoch, objid, gen, sym_idx, bitstring): hm_tag.
+fun rlnc_comb(coeff, bitstring, coeff, bitstring): bitstring.
+fun hm_tag_comb(coeff, hm_tag, coeff, hm_tag): hm_tag.
+
+reduc
+  forall km: mackey, e: epoch, o: objid, g: gen, i1: sym_idx, i2: sym_idx,
+         a1: coeff, a2: coeff, c1: bitstring, c2: bitstring;
+    verify_rlnc_mac(
+      km, e, o, g, i1, i2, a1, a2,
+      rlnc_comb(a1, c1, a2, c2),
+      hm_tag_comb(a1, hm_basis_tag(km, e, o, g, i1, c1), a2, hm_basis_tag(km, e, o, g, i2, c2))
+    ) = true.
+
+free secret_tensor_a: bitstring [private].
+free secret_tensor_b: bitstring [private].
+free ep0: epoch.
+free obj0: objid.
+free g_cur: gen.
+free g_old: gen.
+free idx1: sym_idx.
+free idx2: sym_idx.
+
+event SenderEmit(epoch, objid, gen, sym_idx, bitstring).
+event ReceiverAcceptRecoded(epoch, objid, gen, bitstring, bitstring).
+
+query attacker(secret_tensor_a).
+query attacker(secret_tensor_b).
+query e: epoch, o: objid, g: gen, c1: bitstring, c2: bitstring;
+  event(ReceiverAcceptRecoded(e, o, g, c1, c2)) ==>
+    (event(SenderEmit(e, o, g, idx1, c1)) && event(SenderEmit(e, o, g, idx2, c2))).
+
+let Sender(ke: enc_key, km: mackey, g: gen, p1: bitstring, p2: bitstring) =
+  let c1 = chacha_ctr(p1, ke, ep0, obj0, g, idx1) in
+  let c2 = chacha_ctr(p2, ke, ep0, obj0, g, idx2) in
+  let t1 = hm_basis_tag(km, ep0, obj0, g, idx1, c1) in
+  let t2 = hm_basis_tag(km, ep0, obj0, g, idx2, c2) in
+  event SenderEmit(ep0, obj0, g, idx1, c1);
+  event SenderEmit(ep0, obj0, g, idx2, c2);
+  out(c, (ep0, obj0, g, idx1, c1, t1));
+  out(c, (ep0, obj0, g, idx2, c2, t2)).
+
+let UntrustedRelay() =
+  in(c, (e: epoch, o: objid, g: gen, =idx1, c1: bitstring, t1: hm_tag));
+  in(c, (=e, =o, =g, =idx2, c2: bitstring, t2: hm_tag));
+  new a1: coeff;
+  new a2: coeff;
+  let y = rlnc_comb(a1, c1, a2, c2) in
+  let ty = hm_tag_comb(a1, t1, a2, t2) in
+  out(c, (e, o, g, a1, a2, y, ty, c1, c2)).
+
+let Receiver(ke: enc_key, km: mackey, expected_g: gen) =
+  in(c, (=ep0, =obj0, g: gen, a1: coeff, a2: coeff, y: bitstring, ty: hm_tag, c1: bitstring, c2: bitstring));
+  if g = expected_g then
+  if verify_rlnc_mac(km, ep0, obj0, expected_g, idx1, idx2, a1, a2, y, ty) = true then
+  if y = rlnc_comb(a1, c1, a2, c2) then
+  let _ = chacha_dec(c1, ke, ep0, obj0, expected_g, idx1) in
+  let _ = chacha_dec(c2, ke, ep0, obj0, expected_g, idx2) in
+  event ReceiverAcceptRecoded(ep0, obj0, expected_g, c1, c2).
+
+process
+  new ke: enc_key;
+  new km: mackey;
+  new old_p1: bitstring;
+  new old_p2: bitstring;
+  (
+    Sender(ke, km, g_old, old_p1, old_p2) |
+    Sender(ke, km, g_cur, secret_tensor_a, secret_tensor_b) |
+    (!UntrustedRelay()) |
+    (!Receiver(ke, km, g_cur))
+  )

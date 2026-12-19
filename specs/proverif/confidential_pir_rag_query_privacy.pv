@@ -1,0 +1,99 @@
+type skey.
+type pkey.
+type mkey.
+
+free c: channel.
+
+free target_idx_secret: bitstring [private].
+free lora_grad_secret: bitstring [private].
+free peer_sign_sk: skey [private].
+free pir_shard_auth_key: mkey [private].
+free mpc_share_sess_key: mkey [private].
+
+const pir_resp_ok: bitstring.
+const lora_clip_ok: bitstring.
+const epoch_sig_ok: bitstring.
+
+fun pk_of(skey): pkey.
+fun dpf_key_share0(bitstring, bitstring): bitstring.
+fun dpf_key_share1(bitstring, bitstring): bitstring.
+fun pir_eval_bank(bitstring, bitstring): bitstring.
+fun pir_resp_mac(bitstring, bitstring, bitstring, mkey): bitstring.
+fun grad_share_blind(bitstring, bitstring): bitstring.
+fun byzantine_clip_proof(bitstring, bitstring, mkey): bitstring.
+fun mldsa_epoch_sign(bitstring, bitstring, bitstring, skey): bitstring.
+
+reduc forall qn: bitstring, kshare: bitstring, db_epoch: bitstring, ak: mkey;
+  verify_pir_rag_response(
+    qn,
+    pir_eval_bank(kshare, db_epoch),
+    pir_resp_mac(qn, kshare, pir_eval_bank(kshare, db_epoch), ak),
+    kshare,
+    ak
+  ) = pir_resp_ok.
+
+reduc forall sh: bitstring, epn: bitstring, mk: mkey;
+  verify_byzantine_clip(sh, epn, byzantine_clip_proof(sh, epn, mk), mk) = lora_clip_ok.
+
+reduc forall epn: bitstring, sh: bitstring, cpf: bitstring, sk: skey;
+  verify_epoch_commit_sig(epn, sh, cpf, mldsa_epoch_sign(epn, sh, cpf, sk), pk_of(sk)) = epoch_sig_ok.
+
+event PirShardResponseAuthenticated(bitstring, bitstring, bitstring).
+event PirRagDigestVerified(bitstring, bitstring, bitstring).
+event LoraClippedShareSigned(bitstring, bitstring, bitstring).
+event LoraEpochCommitAccepted(bitstring, bitstring, bitstring).
+
+query attacker(target_idx_secret).
+query attacker(lora_grad_secret).
+query attacker(peer_sign_sk).
+query attacker(pir_shard_auth_key).
+
+query qn: bitstring, kshare: bitstring, resp: bitstring;
+  inj-event(PirRagDigestVerified(qn, kshare, resp)) ==>
+    inj-event(PirShardResponseAuthenticated(qn, kshare, resp)).
+
+query epn: bitstring, sh: bitstring, cpf: bitstring;
+  inj-event(LoraEpochCommitAccepted(epn, sh, cpf)) ==>
+    inj-event(LoraClippedShareSigned(epn, sh, cpf)).
+
+let PirRagClient =
+  new q_nonce: bitstring;
+  new dpf_mask0: bitstring;
+  new dpf_mask1: bitstring;
+  let k0 = dpf_key_share0(target_idx_secret, dpf_mask0) in
+  let k1 = dpf_key_share1(target_idx_secret, dpf_mask1) in
+  out(c, (q_nonce, k0));
+  out(c, (q_nonce, k1));
+  in(c, (resp0: bitstring, mac0: bitstring));
+  if verify_pir_rag_response(q_nonce, resp0, mac0, k0, pir_shard_auth_key) = pir_resp_ok then
+  event PirRagDigestVerified(q_nonce, k0, resp0).
+
+let OpfsPirShardServer =
+  in(c, (qn_s: bitstring, kshare_s: bitstring));
+  new db_epoch: bitstring;
+  let resp_s = pir_eval_bank(kshare_s, db_epoch) in
+  let mac_s = pir_resp_mac(qn_s, kshare_s, resp_s, pir_shard_auth_key) in
+  event PirShardResponseAuthenticated(qn_s, kshare_s, resp_s);
+  out(c, (resp_s, mac_s)).
+
+let LoraMpcPeer =
+  in(c, epn_p: bitstring);
+  new grad_mask: bitstring;
+  let sh_p = grad_share_blind(lora_grad_secret, grad_mask) in
+  let cpf_p = byzantine_clip_proof(sh_p, epn_p, mpc_share_sess_key) in
+  let sig_p = mldsa_epoch_sign(epn_p, sh_p, cpf_p, peer_sign_sk) in
+  event LoraClippedShareSigned(epn_p, sh_p, cpf_p);
+  out(c, (sh_p, cpf_p, sig_p)).
+
+let LoraMpcAggregator(pk_peer: pkey) =
+  new ep_nonce: bitstring;
+  out(c, ep_nonce);
+  in(c, (sh_r: bitstring, cpf_r: bitstring, sig_r: bitstring));
+  if verify_byzantine_clip(sh_r, ep_nonce, cpf_r, mpc_share_sess_key) = lora_clip_ok then
+  if verify_epoch_commit_sig(ep_nonce, sh_r, cpf_r, sig_r, pk_peer) = epoch_sig_ok then
+  event LoraEpochCommitAccepted(ep_nonce, sh_r, cpf_r).
+
+process
+  let pk_peer = pk_of(peer_sign_sk) in
+  out(c, pk_peer);
+  ((!PirRagClient) | (!OpfsPirShardServer) | (!LoraMpcPeer) | (!LoraMpcAggregator(pk_peer)))

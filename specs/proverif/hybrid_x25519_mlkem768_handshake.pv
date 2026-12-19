@@ -1,0 +1,82 @@
+free c: channel.
+
+type scalar.
+type gpoint.
+type kem_sk.
+type kem_pk.
+type kem_ct.
+type kem_ss.
+type symkey.
+type epoch.
+type skey.
+type pkey.
+
+const G: gpoint.
+
+fun dh(scalar, gpoint): gpoint.
+equation forall a: scalar, b: scalar; dh(a, dh(b, G)) = dh(b, dh(a, G)).
+
+fun kem_pk_of(kem_sk): kem_pk.
+fun kem_encap(kem_pk, bitstring): kem_ct.
+fun kem_ss_gen(kem_pk, bitstring): kem_ss.
+reduc forall sk: kem_sk, r: bitstring;
+  kem_decap(sk, kem_encap(kem_pk_of(sk), r)) = kem_ss_gen(kem_pk_of(sk), r).
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; getmess(sign(m, k)) = m.
+reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
+
+fun hkdf_blake3(gpoint, kem_ss, epoch, pkey, pkey): symkey.
+fun aead_enc(bitstring, symkey, epoch): bitstring.
+reduc forall m: bitstring, k: symkey, e: epoch; aead_dec(aead_enc(m, k, e), k, e) = m.
+
+free tensor_payload: bitstring [private].
+free ep_cur: epoch.
+
+event InitiatorAccept(pkey, pkey, symkey, epoch).
+event ResponderFinish(pkey, pkey, symkey, epoch).
+
+query attacker(tensor_payload).
+query pkA: pkey, pkB: pkey, k: symkey, e: epoch;
+  inj-event(InitiatorAccept(pkA, pkB, k, e)) ==> inj-event(ResponderFinish(pkA, pkB, k, e)).
+
+let Initiator(skA: skey, pkB: pkey) =
+  new a: scalar;
+  new ksk: kem_sk;
+  let dhA = dh(a, G) in
+  let kpk = kem_pk_of(ksk) in
+  let msg1 = (dhA, kpk, ep_cur) in
+  out(c, (msg1, sign(msg1, skA)));
+  in(c, (dhB: gpoint, ct: kem_ct, sigB: bitstring));
+  let (=dhA, =kpk, =dhB, =ct, =ep_cur) = checksign(sigB, pkB) in
+  let dh_ss = dh(a, dhB) in
+  let pq_ss = kem_decap(ksk, ct) in
+  let session_k = hkdf_blake3(dh_ss, pq_ss, ep_cur, pk(skA), pkB) in
+  event InitiatorAccept(pk(skA), pkB, session_k, ep_cur);
+  out(c, aead_enc(tensor_payload, session_k, ep_cur)).
+
+let Responder(skB: skey, pkA: pkey) =
+  in(c, (msg1: bitstring, sigA: bitstring));
+  let (dhA: gpoint, kpk: kem_pk, =ep_cur) = checksign(sigA, pkA) in
+  new b: scalar;
+  new r: bitstring;
+  let dhB = dh(b, G) in
+  let ct = kem_encap(kpk, r) in
+  let dh_ss = dh(b, dhA) in
+  let pq_ss = kem_ss_gen(kpk, r) in
+  let session_k = hkdf_blake3(dh_ss, pq_ss, ep_cur, pkA, pk(skB)) in
+  event ResponderFinish(pkA, pk(skB), session_k, ep_cur);
+  let sigB = sign((dhA, kpk, dhB, ct, ep_cur), skB) in
+  out(c, (dhB, ct, sigB));
+  in(c, enc_payload: bitstring);
+  let _ = aead_dec(enc_payload, session_k, ep_cur) in
+  0.
+
+process
+  new skA: skey;
+  new skB: skey;
+  let pkA = pk(skA) in
+  let pkB = pk(skB) in
+  out(c, (pkA, pkB));
+  ( (!Initiator(skA, pkB)) | (!Responder(skB, pkA)) )

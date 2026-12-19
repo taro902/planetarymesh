@@ -1,0 +1,96 @@
+type field.
+type mac.
+type commit_t.
+type salt_t.
+type sid_t.
+
+free c : channel.
+
+free prompt_n : field [private].
+free weight_n : field [private].
+free delta_n : field [private].
+
+const MAC_OK : mac.
+
+fun fadd(field, field) : field.
+fun fsub(field, field) : field.
+
+equation forall x : field, y : field;
+    fadd(fsub(x, y), y) = x.
+
+equation forall x : field, y : field;
+    fsub(fadd(x, y), y) = x.
+
+fun spdz_mac(field, field) : mac.
+fun mac_commit(sid_t, mac, salt_t) : commit_t.
+
+reduc forall s : sid_t, t : mac, r : salt_t;
+    verify_commit_open(s, mac_commit(s, t, r), t, r) = MAC_OK.
+
+reduc forall d : field, v : field;
+    verify_mac_key(d, v, spdz_mac(d, v)) = MAC_OK.
+
+event HonestBrowserCommitted(sid_t, field, field).
+event SpdzActiveMacAccepted(sid_t, field, field).
+
+query attacker(prompt_n).
+query attacker(weight_n).
+query attacker(delta_n).
+
+query s : sid_t, v : field, d : field;
+    event(SpdzActiveMacAccepted(s, v, d)) ==> event(HonestBrowserCommitted(s, v, d)).
+
+let HonestBrowser4(
+    sid : sid_t,
+    p_h : field,
+    w_h : field,
+    d_h : field,
+    d_c : field,
+    opened_y : field
+) =
+    new salt_h : salt_t;
+    let delta_full = fadd(d_h, d_c) in
+    let tag_h = spdz_mac(delta_full, opened_y) in
+    let com_h = mac_commit(sid, tag_h, salt_h) in
+    event HonestBrowserCommitted(sid, opened_y, delta_full);
+    out(c, com_h);
+    in(c, peer_com : commit_t);
+    out(c, (tag_h, salt_h));
+    0.
+
+let SpdzMacVerifier(sid : sid_t, d_h : field, d_c : field, opened_y : field) =
+    let delta_full = fadd(d_h, d_c) in
+    in(c, rx_com : commit_t);
+    in(c, (rx_tag : mac, rx_salt : salt_t));
+    if verify_commit_open(sid, rx_com, rx_tag, rx_salt) = MAC_OK then
+    if verify_mac_key(delta_full, opened_y, rx_tag) = MAC_OK then
+    event SpdzActiveMacAccepted(sid, opened_y, delta_full);
+    0.
+
+process
+    new sid : sid_t;
+    new p1 : field;
+    new p2 : field;
+    new p3 : field;
+    new w1 : field;
+    new w2 : field;
+    new w3 : field;
+    new d1 : field;
+    new d2 : field;
+    new d3 : field;
+
+    let p_coll = fadd(fadd(p1, p2), p3) in
+    let w_coll = fadd(fadd(w1, w2), w3) in
+    let d_coll = fadd(fadd(d1, d2), d3) in
+
+    let p4 = fsub(prompt_n, p_coll) in
+    let w4 = fsub(weight_n, w_coll) in
+    let d4 = fsub(delta_n, d_coll) in
+
+    out(c, (sid, p1, p2, p3, w1, w2, w3, d1, d2, d3));
+
+    new masked_open : field;
+    out(c, masked_open);
+
+    (HonestBrowser4(sid, p4, w4, d4, d_coll, masked_open)
+    | SpdzMacVerifier(sid, d4, d_coll, masked_open))

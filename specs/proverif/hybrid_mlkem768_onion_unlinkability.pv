@@ -1,0 +1,129 @@
+type skey.
+type pkey.
+type kem_ct.
+type kem_ss.
+type symkey.
+type payload_t.
+type hop_t.
+type mac_t.
+type salt_t.
+
+free c : channel.
+
+free payload_secret : payload_t [private].
+free past_epoch0_secret : payload_t [private].
+free onion_mpc_share : payload_t [private].
+free honest_route_token : payload_t [private].
+
+const TAG_OK : mac_t.
+const HOP_EXIT : hop_t.
+
+fun kem_pk(skey) : pkey.
+fun kem_enc_ct(pkey, salt_t) : kem_ct.
+fun kem_enc_ss(pkey, salt_t) : kem_ss.
+
+reduc forall sk : skey, r : salt_t;
+    kem_dec(sk, kem_enc_ct(kem_pk(sk), r)) = kem_enc_ss(kem_pk(sk), r).
+
+fun x25519_pk(skey) : pkey.
+fun x25519_dh(skey, pkey) : kem_ss.
+
+equation forall a : skey, b : skey;
+    x25519_dh(a, x25519_pk(b)) = x25519_dh(b, x25519_pk(a)).
+
+fun sig_pk(skey) : pkey.
+fun sig_sign(skey, hop_t, bitstring) : mac_t.
+reduc forall sk : skey, h : hop_t, b : bitstring;
+    sig_verify(sig_pk(sk), h, b, sig_sign(sk, h, b)) = TAG_OK.
+
+fun hybrid_kdf(kem_ss, kem_ss) : symkey.
+fun ratchet_msg_key(symkey, salt_t) : symkey.
+fun ratchet_next_chain(symkey, salt_t) : symkey.
+
+fun aead_enc(symkey, payload_t) : bitstring.
+reduc forall k : symkey, m : payload_t;
+    aead_dec(k, aead_enc(k, m)) = m.
+
+fun aead_enc_bytes(symkey, bitstring) : bitstring.
+reduc forall k : symkey, b : bitstring;
+    aead_dec_bytes(k, aead_enc_bytes(k, b)) = b.
+
+fun onion_layer_key(kem_ss, hop_t) : symkey.
+fun onion_mac(symkey, hop_t, bitstring) : mac_t.
+reduc forall k : symkey, h : hop_t, b : bitstring;
+    verify_onion_mac(k, h, b, onion_mac(k, h, b)) = TAG_OK.
+
+event SphinxClientWrapped(hop_t, payload_t).
+event SphinxExitDelivered(hop_t, payload_t).
+
+query attacker(payload_secret).
+query attacker(past_epoch0_secret).
+query attacker(onion_mpc_share).
+query attacker(honest_route_token).
+
+query h : hop_t, m : payload_t;
+    event(SphinxExitDelivered(h, m)) ==> event(SphinxClientWrapped(h, m)).
+
+let HybridPqInitiator(pk_mlkem : pkey, pk_x25519 : pkey) =
+    new r_kem : salt_t;
+    new sk_e : skey;
+    new e0_salt : salt_t;
+    new e1_salt : salt_t;
+    let ct = kem_enc_ct(pk_mlkem, r_kem) in
+    let ss_pq = kem_enc_ss(pk_mlkem, r_kem) in
+    let ss_cl = x25519_dh(sk_e, pk_x25519) in
+    let chain0 = hybrid_kdf(ss_pq, ss_cl) in
+    let mk0 = ratchet_msg_key(chain0, e0_salt) in
+    let chain1 = ratchet_next_chain(chain0, e0_salt) in
+    let mk1 = ratchet_msg_key(chain1, e1_salt) in
+    let chain2 = ratchet_next_chain(chain1, e1_salt) in
+    out(c, (ct, x25519_pk(sk_e), e0_salt, e1_salt));
+    out(c, aead_enc(mk0, past_epoch0_secret));
+    out(c, aead_enc(mk1, payload_secret));
+    out(c, chain2);
+    0.
+
+let Onion3HopClient(sk_client : skey, pk_r1 : pkey, pk_r2 : pkey, pk_r3 : pkey) =
+    new r1 : salt_t;
+    new r2 : salt_t;
+    new r3 : salt_t;
+    let ct1 = kem_enc_ct(pk_r1, r1) in
+    let ct2 = kem_enc_ct(pk_r2, r2) in
+    let ct3 = kem_enc_ct(pk_r3, r3) in
+    let k1 = onion_layer_key(kem_enc_ss(pk_r1, r1), HOP_EXIT) in
+    let k2 = onion_layer_key(kem_enc_ss(pk_r2, r2), HOP_EXIT) in
+    let k3 = onion_layer_key(kem_enc_ss(pk_r3, r3), HOP_EXIT) in
+    event SphinxClientWrapped(HOP_EXIT, onion_mpc_share);
+    let layer3 = aead_enc(k3, onion_mpc_share) in
+    let route3 = aead_enc(k3, honest_route_token) in
+    let mac3 = onion_mac(k3, HOP_EXIT, layer3) in
+    let sig3 = sig_sign(sk_client, HOP_EXIT, layer3) in
+    let layer2 = aead_enc_bytes(k2, (layer3, route3, mac3, sig3)) in
+    let layer1 = aead_enc_bytes(k1, layer2) in
+    out(c, (ct1, ct2, ct3, layer1));
+    0.
+
+let HonestExitRelay3(sk_r3 : skey, pk_client : pkey) =
+    in(c, (rx_ct3 : kem_ct, rx_body : bitstring, rx_mac : mac_t, rx_sig : mac_t));
+    let ss3 = kem_dec(sk_r3, rx_ct3) in
+    let k3 = onion_layer_key(ss3, HOP_EXIT) in
+    if verify_onion_mac(k3, HOP_EXIT, rx_body, rx_mac) = TAG_OK then
+    if sig_verify(pk_client, HOP_EXIT, rx_body, rx_sig) = TAG_OK then
+    let m = aead_dec(k3, rx_body) in
+    event SphinxExitDelivered(HOP_EXIT, m);
+    0.
+
+process
+    new sk_mlkem_srv : skey;
+    new sk_x25519_srv : skey;
+    new sk_client : skey;
+    new sk_r1 : skey;
+    new sk_r2 : skey;
+    new sk_r3 : skey;
+
+    out(c, (kem_pk(sk_mlkem_srv), x25519_pk(sk_x25519_srv), sk_x25519_srv));
+    out(c, (sig_pk(sk_client), kem_pk(sk_r1), kem_pk(sk_r2), kem_pk(sk_r3), sk_r1, sk_r2));
+
+    (HybridPqInitiator(kem_pk(sk_mlkem_srv), x25519_pk(sk_x25519_srv))
+    | Onion3HopClient(sk_client, kem_pk(sk_r1), kem_pk(sk_r2), kem_pk(sk_r3))
+    | HonestExitRelay3(sk_r3, sig_pk(sk_client)))

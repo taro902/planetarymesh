@@ -1,0 +1,26 @@
+free c: channel.
+
+type vrf_sk.
+type slice.
+type mask_key.
+type epoch.
+
+fun mask_slice(slice, mask_key): bitstring.
+fun vrf_derive_mask(vrf_sk, epoch, bitstring): mask_key [private].
+
+free ep: epoch.
+free batch_id: bitstring.
+
+process
+  new sk_thresh: vrf_sk;
+  new real_slice_0: slice;
+  new real_slice_1: slice;
+  new canary_template: slice;
+  new tag_a: bitstring;
+  new tag_b: bitstring;
+  let mk0 = vrf_derive_mask(sk_thresh, ep, (batch_id, tag_a)) in
+  let mk1 = vrf_derive_mask(sk_thresh, ep, (batch_id, tag_b)) in
+  let s_real_0 = mask_slice(real_slice_0, mk0) in
+  let s_real_1 = mask_slice(real_slice_1, mk1) in
+  let s_canary = mask_slice(canary_template, mk1) in
+  out(c, (ep, batch_id, s_real_0, choice[s_real_1, s_canary]))

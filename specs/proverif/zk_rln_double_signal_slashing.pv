@@ -1,0 +1,105 @@
+type skey.
+type pkey.
+type regkey.
+
+free c: channel.
+
+free a0_honest: bitstring [private].
+free a0_spammer: bitstring [private].
+free mldsa_honest_sk: skey [private].
+free rln_reg_key: regkey [private].
+free ep_spam: bitstring.
+
+const rln_single_ok: bitstring.
+const rln_extract_ok: bitstring.
+const kad_sig_ok: bitstring.
+
+fun pk_of(skey): pkey.
+fun rln_reg_com(bitstring, regkey): bitstring.
+fun rln_slope(bitstring, bitstring): bitstring.
+fun rln_nullifier(bitstring): bitstring.
+fun rln_share(bitstring, bitstring, bitstring): bitstring.
+fun rln_zk_proof(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun mldsa_kad_sign(bitstring, bitstring, bitstring, skey): bitstring.
+
+reduc forall a0: bitstring, rk: regkey, ep: bitstring, x: bitstring;
+  verify_rln_signal(
+    ep,
+    rln_nullifier(rln_slope(a0, ep)),
+    x,
+    rln_share(a0, rln_slope(a0, ep), x),
+    rln_reg_com(a0, rk),
+    rln_zk_proof(a0, ep, x, rln_reg_com(a0, rk)),
+    rk
+  ) = rln_single_ok.
+
+reduc forall a0: bitstring, rk: regkey, ep: bitstring, x1: bitstring, x2: bitstring;
+  verify_double_signal_extract(
+    ep,
+    rln_nullifier(rln_slope(a0, ep)),
+    x1,
+    rln_share(a0, rln_slope(a0, ep), x1),
+    x2,
+    rln_share(a0, rln_slope(a0, ep), x2),
+    rln_reg_com(a0, rk),
+    rk
+  ) = rln_extract_ok.
+
+reduc forall com: bitstring, ep: bitstring, n: bitstring, sk: skey;
+  verify_kad_id(com, ep, n, mldsa_kad_sign(com, ep, n, sk), pk_of(sk)) = kad_sig_ok.
+
+event KadIdentityAuthenticated(bitstring, bitstring, bitstring).
+event KadPeerAdmitted(bitstring, bitstring, bitstring).
+event SpammerDoubleSignaled(bitstring, bitstring).
+event SybilSlashed(bitstring, bitstring).
+
+query attacker(a0_honest).
+query attacker(mldsa_honest_sk).
+query attacker(rln_reg_key).
+
+query com: bitstring, ep: bitstring;
+  event(SybilSlashed(com, ep)) ==> event(SpammerDoubleSignaled(com, ep)).
+
+query com: bitstring, ep: bitstring, n: bitstring;
+  inj-event(KadPeerAdmitted(com, ep, n)) ==> inj-event(KadIdentityAuthenticated(com, ep, n)).
+
+let HonestPeer =
+  new ep_h: bitstring;
+  new x_h: bitstring;
+  let a1_h = rln_slope(a0_honest, ep_h) in
+  let null_h = rln_nullifier(a1_h) in
+  let y_h = rln_share(a0_honest, a1_h, x_h) in
+  let com_h = rln_reg_com(a0_honest, rln_reg_key) in
+  let pf_h = rln_zk_proof(a0_honest, ep_h, x_h, com_h) in
+  out(c, (ep_h, null_h, x_h, y_h, com_h, pf_h));
+  in(c, n_kad: bitstring);
+  let ksig = mldsa_kad_sign(com_h, ep_h, n_kad, mldsa_honest_sk) in
+  event KadIdentityAuthenticated(com_h, ep_h, n_kad);
+  out(c, (com_h, ep_h, ksig)).
+
+let SpammerPeer =
+  new x_s1: bitstring;
+  new x_s2: bitstring;
+  let a1_s = rln_slope(a0_spammer, ep_spam) in
+  let null_s = rln_nullifier(a1_s) in
+  let com_s = rln_reg_com(a0_spammer, rln_reg_key) in
+  let y_s1 = rln_share(a0_spammer, a1_s, x_s1) in
+  let y_s2 = rln_share(a0_spammer, a1_s, x_s2) in
+  event SpammerDoubleSignaled(com_s, ep_spam);
+  out(c, (ep_spam, null_s, x_s1, y_s1, x_s2, y_s2, com_s)).
+
+let DhtSlashAndAdmitVerifier(pk_h: pkey) =
+  new n_kad: bitstring;
+  out(c, n_kad);
+  in(c, (com_r: bitstring, ep_r: bitstring, ksig_r: bitstring));
+  if verify_kad_id(com_r, ep_r, n_kad, ksig_r, pk_h) = kad_sig_ok then
+  event KadPeerAdmitted(com_r, ep_r, n_kad);
+  in(c, (ep_s: bitstring, null_s: bitstring, x1: bitstring, y1: bitstring, x2: bitstring, y2: bitstring, com_s: bitstring));
+  if x1 <> x2 then
+  if verify_double_signal_extract(ep_s, null_s, x1, y1, x2, y2, com_s, rln_reg_key) = rln_extract_ok then
+  event SybilSlashed(com_s, ep_s).
+
+process
+  let pk_h = pk_of(mldsa_honest_sk) in
+  out(c, pk_h);
+  ((!HonestPeer) | (!SpammerPeer) | (!DhtSlashAndAdmitVerifier(pk_h)))

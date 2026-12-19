@@ -1,0 +1,107 @@
+type skey.
+type pkey.
+type symkey.
+
+free c: channel.
+
+free mldsa_sk: skey [private].
+free slhdsa_sk: skey [private].
+free mix_sym_k: symkey [private].
+free real_payload_secret: bitstring [private].
+free sender_real_link_id: bitstring [private].
+free mix_delay_seed: bitstring [private].
+free loop_probe_secret: bitstring [private].
+
+const mldsa_ok: bitstring.
+const slhdsa_ok: bitstring.
+const loop_ok: bitstring.
+
+fun pk_of(skey): pkey.
+fun mldsa_sign(bitstring, bitstring, skey): bitstring.
+fun slhdsa_sign(bitstring, bitstring, skey): bitstring.
+fun mix_cell(bitstring, bitstring): bitstring.
+fun enc_hop(bitstring, bitstring, symkey): bitstring.
+fun poisson_delay(bitstring, bitstring): bitstring.
+fun loop_tag(bitstring, bitstring, symkey): bitstring.
+
+reduc forall m: bitstring, n: bitstring, sk: skey;
+  mldsa_verify(m, n, mldsa_sign(m, n, sk), pk_of(sk)) = mldsa_ok.
+
+reduc forall ep: bitstring, n: bitstring, sk: skey;
+  slhdsa_verify(ep, n, slhdsa_sign(ep, n, sk), pk_of(sk)) = slhdsa_ok.
+
+reduc forall lid: bitstring, n: bitstring, k: symkey;
+  verify_loop(lid, n, loop_tag(lid, n, k), k) = loop_ok.
+
+event MlDsaConsensusSigned(bitstring, bitstring).
+event MlDsaConsensusAccepted(bitstring, bitstring).
+event SlhDsaAnchorSigned(bitstring, bitstring).
+event SlhDsaAnchorAccepted(bitstring, bitstring).
+event LoopCoverEmitted(bitstring, bitstring).
+event LoopCoverVerified(bitstring, bitstring).
+
+query attacker(mldsa_sk).
+query attacker(slhdsa_sk).
+query attacker(real_payload_secret).
+query attacker(sender_real_link_id).
+query attacker(mix_delay_seed).
+query attacker(loop_probe_secret).
+
+query m: bitstring, n: bitstring;
+  inj-event(MlDsaConsensusAccepted(m, n)) ==> inj-event(MlDsaConsensusSigned(m, n)).
+
+query ep: bitstring, n: bitstring;
+  inj-event(SlhDsaAnchorAccepted(ep, n)) ==> inj-event(SlhDsaAnchorSigned(ep, n)).
+
+query lid: bitstring, n: bitstring;
+  inj-event(LoopCoverVerified(lid, n)) ==> inj-event(LoopCoverEmitted(lid, n)).
+
+let ConsensusSigner =
+  in(c, (vertex: bitstring, n_v: bitstring));
+  let sig_v = mldsa_sign(vertex, n_v, mldsa_sk) in
+  event MlDsaConsensusSigned(vertex, n_v);
+  out(c, sig_v);
+  in(c, (epoch_root: bitstring, n_ep: bitstring));
+  let sig_ep = slhdsa_sign(epoch_root, n_ep, slhdsa_sk) in
+  event SlhDsaAnchorSigned(epoch_root, n_ep);
+  out(c, sig_ep).
+
+let ConsensusVerifier(pk_ml: pkey, pk_slh: pkey) =
+  new v_msg: bitstring;
+  new n_v: bitstring;
+  out(c, (v_msg, n_v));
+  in(c, sig_v: bitstring);
+  if mldsa_verify(v_msg, n_v, sig_v, pk_ml) = mldsa_ok then
+  event MlDsaConsensusAccepted(v_msg, n_v);
+  new ep_root: bitstring;
+  new n_ep: bitstring;
+  out(c, (ep_root, n_ep));
+  in(c, sig_ep: bitstring);
+  if slhdsa_verify(ep_root, n_ep, sig_ep, pk_slh) = slhdsa_ok then
+  event SlhDsaAnchorAccepted(ep_root, n_ep).
+
+let LoopixClientAndMix =
+  new eph_real: bitstring;
+  let d_real = poisson_delay(mix_delay_seed, eph_real) in
+  let cell_real = mix_cell(eph_real, enc_hop((real_payload_secret, sender_real_link_id), d_real, mix_sym_k)) in
+  out(c, cell_real);
+  new eph_drop: bitstring;
+  let d_drop = poisson_delay(mix_delay_seed, eph_drop) in
+  let cell_drop = mix_cell(eph_drop, enc_hop(eph_drop, d_drop, mix_sym_k)) in
+  out(c, cell_drop);
+  new lid: bitstring;
+  new n_loop: bitstring;
+  let ltag = loop_tag(lid, n_loop, mix_sym_k) in
+  event LoopCoverEmitted(lid, n_loop);
+  let d_loop = poisson_delay(mix_delay_seed, n_loop) in
+  let cell_loop = mix_cell(n_loop, enc_hop((loop_probe_secret, lid), d_loop, mix_sym_k)) in
+  out(c, (cell_loop, lid, n_loop, ltag));
+  in(c, (ret_lid: bitstring, ret_tag: bitstring));
+  if verify_loop(ret_lid, n_loop, ret_tag, mix_sym_k) = loop_ok then
+  event LoopCoverVerified(ret_lid, n_loop).
+
+process
+  let pk_ml = pk_of(mldsa_sk) in
+  let pk_slh = pk_of(slhdsa_sk) in
+  out(c, (pk_ml, pk_slh));
+  ((!ConsensusSigner) | (!ConsensusVerifier(pk_ml, pk_slh)) | (!LoopixClientAndMix))

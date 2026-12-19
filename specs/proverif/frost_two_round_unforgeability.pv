@@ -1,0 +1,71 @@
+free c : channel.
+
+type scalar.
+type point.
+type msg.
+type comm_list.
+type sig_share.
+type agg_sig.
+
+free secret_share_1 : scalar [private].
+free secret_share_2 : scalar [private].
+
+fun g_pub(scalar) : point.
+fun make_cl(point, point) : comm_list.
+fun bind_factor(point, msg, comm_list) : scalar.
+fun make_share(scalar, scalar, scalar, msg, comm_list) : sig_share.
+fun combine_shares(sig_share, sig_share) : agg_sig.
+
+reduc forall s1 : scalar, s2 : scalar, n1 : scalar, n2 : scalar, m : msg, cl : comm_list;
+  verify_frost(
+    combine_shares(
+      make_share(s1, n1, bind_factor(g_pub(n1), m, cl), m, cl),
+      make_share(s2, n2, bind_factor(g_pub(n2), m, cl), m, cl)
+    ),
+    g_pub(s1),
+    g_pub(s2),
+    m,
+    cl
+  ) = true.
+
+event Signer1Committed(point).
+event Signer2Committed(point).
+event Signer1Signed(msg, comm_list).
+event Signer2Signed(msg, comm_list).
+event FrostVerified(msg, comm_list).
+
+query attacker(secret_share_1).
+query attacker(secret_share_2).
+query m : msg, cl : comm_list;
+  event(FrostVerified(m, cl)) ==> (event(Signer1Signed(m, cl)) && event(Signer2Signed(m, cl))).
+
+let Signer1(s1 : scalar) =
+  new n1 : scalar;
+  let D1 = g_pub(n1) in
+  event Signer1Committed(D1);
+  out(c, D1);
+  in(c, (m : msg, cl : comm_list));
+  let rho1 = bind_factor(D1, m, cl) in
+  event Signer1Signed(m, cl);
+  out(c, make_share(s1, n1, rho1, m, cl)).
+
+let Signer2(s2 : scalar) =
+  new n2 : scalar;
+  let D2 = g_pub(n2) in
+  event Signer2Committed(D2);
+  out(c, D2);
+  in(c, (m : msg, cl : comm_list));
+  let rho2 = bind_factor(D2, m, cl) in
+  event Signer2Signed(m, cl);
+  out(c, make_share(s2, n2, rho2, m, cl)).
+
+let Verifier(Y1 : point, Y2 : point) =
+  in(c, (m : msg, cl : comm_list, sigma : agg_sig));
+  if verify_frost(sigma, Y1, Y2, m, cl) = true then
+    event FrostVerified(m, cl).
+
+process
+  let Y1 = g_pub(secret_share_1) in
+  let Y2 = g_pub(secret_share_2) in
+  out(c, (Y1, Y2));
+  ( (!Signer1(secret_share_1)) | (!Signer2(secret_share_2)) | (!Verifier(Y1, Y2)) )

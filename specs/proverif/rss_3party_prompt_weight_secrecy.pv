@@ -1,0 +1,203 @@
+free c: channel.
+
+free p0_id: bitstring.
+free p1_id: bitstring.
+free p2_id: bitstring.
+free tag_reshare: bitstring.
+free tag_mac_open: bitstring.
+const spdz_valid: bitstring.
+
+free prompt_s0: bitstring [private].
+free weight_s0: bitstring [private].
+free delta_s0: bitstring [private].
+
+free prompt_s1: bitstring [private].
+free weight_s1: bitstring [private].
+free delta_s1: bitstring [private].
+
+free prompt_s2: bitstring [private].
+free weight_s2: bitstring [private].
+free delta_s2: bitstring [private].
+
+free prompt_auth: bitstring [private].
+free weight_auth: bitstring [private].
+free delta_auth: bitstring [private].
+
+fun aead_enc(bitstring, bitstring, bitstring): bitstring.
+reduc forall k: bitstring, ad: bitstring, m: bitstring;
+  aead_dec(k, ad, aead_enc(k, ad, m)) = m.
+
+fun prg_eval(bitstring, bitstring): bitstring.
+fun rss_third(bitstring, bitstring, bitstring): bitstring.
+reduc forall x: bitstring, s0: bitstring, s1: bitstring;
+  rss_reconstruct(s0, s1, rss_third(x, s0, s1)) = x.
+
+fun spdz_mac(bitstring, bitstring): bitstring.
+fun matmul_clear(bitstring, bitstring): bitstring.
+fun local_prod(bitstring, bitstring, bitstring, bitstring): bitstring.
+fun mask_share(bitstring, bitstring, bitstring): bitstring.
+fun prod_sum3(bitstring, bitstring, bitstring): bitstring.
+reduc forall u0: bitstring, u1: bitstring, u2: bitstring,
+             r01: bitstring, r12: bitstring, r20: bitstring;
+  unmask_sum3(
+    mask_share(u0, r01, r20),
+    mask_share(u1, r12, r01),
+    mask_share(u2, r20, r12)
+  ) = prod_sum3(u0, u1, u2).
+
+fun mac_check_share(bitstring, bitstring, bitstring, bitstring, bitstring, bitstring): bitstring.
+fun commit_blake3(bitstring, bitstring, bitstring, bitstring): bitstring.
+
+reduc forall sid: bitstring, y: bitstring, delta: bitstring,
+             d0: bitstring, d1: bitstring,
+             m0: bitstring, m1: bitstring,
+             g01: bitstring, g12: bitstring, g20: bitstring;
+  spdz_mac_verify(
+    sid, y,
+    mac_check_share(sid, d0, m0, y, g01, g20),
+    mac_check_share(sid, d1, m1, y, g12, g01),
+    mac_check_share(
+      sid,
+      rss_third(delta, d0, d1),
+      rss_third(spdz_mac(delta, y), m0, m1),
+      y,
+      g20,
+      g12
+    )
+  ) = spdz_valid.
+
+event HonestInferenceResult(bitstring, bitstring).
+event SpdzOutputAccepted(bitstring, bitstring).
+
+query attacker(prompt_s0).
+query attacker(weight_s0).
+query attacker(delta_s0).
+
+query attacker(prompt_s1).
+query attacker(weight_s1).
+query attacker(delta_s1).
+
+query attacker(prompt_s2).
+query attacker(weight_s2).
+query attacker(delta_s2).
+
+query attacker(prompt_auth).
+query attacker(weight_auth).
+query attacker(delta_auth).
+
+query sid: bitstring, y: bitstring;
+  event(SpdzOutputAccepted(sid, y)) ==> event(HonestInferenceResult(sid, y)).
+
+let SessionCorruptP0 =
+  new sid: bitstring;
+  new tau: bitstring;
+  new k01: bitstring;
+  new k12: bitstring;
+  new k20: bitstring;
+  new x0: bitstring; new x1: bitstring;
+  let x2 = rss_third(prompt_s0, x0, x1) in
+  new w0: bitstring; new w1: bitstring;
+  let w2 = rss_third(weight_s0, w0, w1) in
+  new mx0: bitstring; new mx1: bitstring;
+  let mx2 = rss_third(spdz_mac(delta_s0, prompt_s0), mx0, mx1) in
+  new d0: bitstring; new d1: bitstring;
+  let d2 = rss_third(delta_s0, d0, d1) in
+  let r01 = prg_eval(k01, tau) in
+  let r12 = prg_eval(k12, tau) in
+  let r20 = prg_eval(k20, tau) in
+  let u1 = local_prod(x1, x2, w1, w2) in
+  let u2 = local_prod(x2, x0, w2, w0) in
+  let z1 = mask_share(u1, r12, r01) in
+  let z2 = mask_share(u2, r20, r12) in
+  out(c, (sid, tau, x0, x1, w0, w1, mx0, mx1, d0, d1, k20, k01));
+  out(c, aead_enc(k01, (tag_reshare, sid, tau), z1));
+  out(c, aead_enc(k12, (tag_reshare, sid, tau), z2)).
+
+let SessionCorruptP1 =
+  new sid: bitstring;
+  new tau: bitstring;
+  new k01: bitstring;
+  new k12: bitstring;
+  new k20: bitstring;
+  new x0: bitstring; new x1: bitstring;
+  let x2 = rss_third(prompt_s1, x0, x1) in
+  new w0: bitstring; new w1: bitstring;
+  let w2 = rss_third(weight_s1, w0, w1) in
+  new mx0: bitstring; new mx1: bitstring;
+  let mx2 = rss_third(spdz_mac(delta_s1, prompt_s1), mx0, mx1) in
+  new d0: bitstring; new d1: bitstring;
+  let d2 = rss_third(delta_s1, d0, d1) in
+  let r01 = prg_eval(k01, tau) in
+  let r12 = prg_eval(k12, tau) in
+  let r20 = prg_eval(k20, tau) in
+  let u0 = local_prod(x0, x1, w0, w1) in
+  let u2 = local_prod(x2, x0, w2, w0) in
+  let z0 = mask_share(u0, r01, r20) in
+  let z2 = mask_share(u2, r20, r12) in
+  out(c, (sid, tau, x1, x2, w1, w2, mx1, mx2, d1, d2, k01, k12));
+  out(c, aead_enc(k12, (tag_reshare, sid, tau), z2));
+  out(c, aead_enc(k20, (tag_reshare, sid, tau), z0)).
+
+let SessionCorruptP2 =
+  new sid: bitstring;
+  new tau: bitstring;
+  new k01: bitstring;
+  new k12: bitstring;
+  new k20: bitstring;
+  new x0: bitstring; new x1: bitstring;
+  let x2 = rss_third(prompt_s2, x0, x1) in
+  new w0: bitstring; new w1: bitstring;
+  let w2 = rss_third(weight_s2, w0, w1) in
+  new mx0: bitstring; new mx1: bitstring;
+  let mx2 = rss_third(spdz_mac(delta_s2, prompt_s2), mx0, mx1) in
+  new d0: bitstring; new d1: bitstring;
+  let d2 = rss_third(delta_s2, d0, d1) in
+  let r01 = prg_eval(k01, tau) in
+  let r12 = prg_eval(k12, tau) in
+  let r20 = prg_eval(k20, tau) in
+  let u0 = local_prod(x0, x1, w0, w1) in
+  let u1 = local_prod(x1, x2, w1, w2) in
+  let z0 = mask_share(u0, r01, r20) in
+  let z1 = mask_share(u1, r12, r01) in
+  out(c, (sid, tau, x2, x0, w2, w0, mx2, mx0, d2, d0, k12, k20));
+  out(c, aead_enc(k20, (tag_reshare, sid, tau), z0));
+  out(c, aead_enc(k01, (tag_reshare, sid, tau), z1)).
+
+let SessionActiveSpdzAuth =
+  new sid: bitstring;
+  new tau_mac: bitstring;
+  new k01: bitstring;
+  new k12: bitstring;
+  new k20: bitstring;
+  new d0: bitstring; new d1: bitstring;
+  let d2 = rss_third(delta_auth, d0, d1) in
+  let y_honest = matmul_clear(prompt_auth, weight_auth) in
+  event HonestInferenceResult(sid, y_honest);
+  new m0: bitstring; new m1: bitstring;
+  let m2 = rss_third(spdz_mac(delta_auth, y_honest), m0, m1) in
+  let g01 = prg_eval(k01, tau_mac) in
+  let g12 = prg_eval(k12, tau_mac) in
+  let g20 = prg_eval(k20, tau_mac) in
+  new n0: bitstring;
+  new n1: bitstring;
+  new n2: bitstring;
+  let s0 = mac_check_share(sid, d0, m0, y_honest, g01, g20) in
+  let s1 = mac_check_share(sid, d1, m1, y_honest, g12, g01) in
+  let s2_local = mac_check_share(sid, d2, m2, y_honest, g20, g12) in
+  let c0 = commit_blake3(sid, p0_id, s0, n0) in
+  let c1 = commit_blake3(sid, p1_id, s1, n1) in
+  let c2 = commit_blake3(sid, p2_id, s2_local, n2) in
+  out(c, (sid, y_honest, c0, c1, c2));
+  out(c, (s0, n0, s1, n1, s2_local, n2));
+  in(c, (y_cand: bitstring, c0_in: bitstring, c1_in: bitstring, s0_in: bitstring, n0_in: bitstring, s1_in: bitstring, n1_in: bitstring));
+  if commit_blake3(sid, p0_id, s0_in, n0_in) = c0_in then
+  if commit_blake3(sid, p1_id, s1_in, n1_in) = c1_in then
+  let s2_check = mac_check_share(sid, d2, m2, y_cand, g20, g12) in
+  if spdz_mac_verify(sid, y_cand, s0_in, s1_in, s2_check) = spdz_valid then
+  event SpdzOutputAccepted(sid, y_cand).
+
+process
+  ( !SessionCorruptP0
+  | !SessionCorruptP1
+  | !SessionCorruptP2
+  | !SessionActiveSpdzAuth )

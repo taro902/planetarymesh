@@ -1,0 +1,73 @@
+type key.
+
+free c: channel.
+
+free ot_delta_secret: bitstring [private].
+free rx_choice_secret: bitstring [private].
+free x_secret: bitstring [private].
+free fss_r_mask: bitstring [private].
+free spdz_mac_key: key [private].
+free ch_auth_key: key [private].
+free sess_k: key [private].
+
+const audit_ok: bitstring.
+const spdz_ok: bitstring.
+
+fun kdf_pad(bitstring, bitstring, bitstring): bitstring.
+fun senc(bitstring, key): bitstring.
+fun commit_choice(bitstring, bitstring, key): bitstring.
+fun mask_input(bitstring, bitstring): bitstring.
+fun mac_audit(bitstring, bitstring, bitstring, key): bitstring.
+fun spdz_mac(bitstring, bitstring, key): bitstring.
+
+reduc forall s: bitstring, n: bitstring, ct: bitstring, k: key;
+  verify_audit(s, n, ct, mac_audit(s, n, ct, k), k) = audit_ok.
+
+reduc forall xh: bitstring, n: bitstring, k: key;
+  verify_spdz(xh, n, spdz_mac(xh, n, k), k) = spdz_ok.
+
+event SilentOtBatchCommitted(bitstring, bitstring, bitstring).
+event SilentOtAuditAccepted(bitstring, bitstring, bitstring).
+event SplineEvalAuthenticated(bitstring, bitstring, bitstring).
+event SplineOutputAccepted(bitstring, bitstring, bitstring).
+
+query attacker(ot_delta_secret).
+query attacker(rx_choice_secret).
+query attacker(x_secret).
+query attacker(spdz_mac_key).
+
+query s: bitstring, n: bitstring, t: bitstring;
+  inj-event(SilentOtAuditAccepted(s, n, t)) ==> inj-event(SilentOtBatchCommitted(s, n, t)).
+
+query xh: bitstring, n: bitstring, t: bitstring;
+  inj-event(SplineOutputAccepted(xh, n, t)) ==> inj-event(SplineEvalAuthenticated(xh, n, t)).
+
+let Party0_Sender =
+  in(c, (n1: bitstring, choice_com: bitstring));
+  new sid: bitstring;
+  let ot_pad = kdf_pad(ot_delta_secret, sid, n1) in
+  let ct_pad = senc(ot_pad, sess_k) in
+  let audit_tag = mac_audit(sid, n1, ct_pad, ch_auth_key) in
+  event SilentOtBatchCommitted(sid, n1, audit_tag);
+  out(c, (sid, ct_pad, audit_tag));
+  in(c, n2: bitstring);
+  let xhat = mask_input(x_secret, fss_r_mask) in
+  let mtag = spdz_mac(xhat, n2, spdz_mac_key) in
+  event SplineEvalAuthenticated(xhat, n2, mtag);
+  out(c, (xhat, mtag)).
+
+let Party1_Receiver =
+  new n1: bitstring;
+  let choice_com = commit_choice(rx_choice_secret, n1, sess_k) in
+  out(c, (n1, choice_com));
+  in(c, (sid_r: bitstring, ct_pad_r: bitstring, tag_r: bitstring));
+  if verify_audit(sid_r, n1, ct_pad_r, tag_r, ch_auth_key) = audit_ok then
+  event SilentOtAuditAccepted(sid_r, n1, tag_r);
+  new n2: bitstring;
+  out(c, n2);
+  in(c, (xhat_r: bitstring, mtag_r: bitstring));
+  if verify_spdz(xhat_r, n2, mtag_r, spdz_mac_key) = spdz_ok then
+  event SplineOutputAccepted(xhat_r, n2, mtag_r).
+
+process
+  ((!Party0_Sender) | (!Party1_Receiver))

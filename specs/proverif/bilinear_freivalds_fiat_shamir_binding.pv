@@ -1,0 +1,80 @@
+free c: channel.
+
+type mat.
+type digest.
+type challenge.
+type skey.
+type pkey.
+type scalar_f61.
+
+fun merkle_root(mat): digest.
+fun mat_mul(mat, mat): mat.
+fun fiat_shamir(digest, digest, digest, bitstring): challenge.
+fun proj_left(challenge, mat): bitstring.
+fun proj_right(mat, challenge): bitstring.
+fun proj_bilinear(challenge, mat): scalar_f61.
+fun dot_f61(bitstring, bitstring): scalar_f61.
+
+equation forall ch: challenge, a: mat, b: mat;
+  dot_f61(proj_left(ch, a), proj_right(b, ch)) = proj_bilinear(ch, mat_mul(a, b)).
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
+
+free matA: mat.
+free matB: mat.
+free beacon: bitstring.
+
+event ProducerSignedVA(digest, challenge, bitstring).
+event CacheSignedVB(digest, challenge, bitstring).
+event AuditorVerified(digest, digest, digest, challenge, bitstring, bitstring).
+event ForgedMatrixAccepted(mat).
+
+query m: mat; event(ForgedMatrixAccepted(m)).
+query hA: digest, hB: digest, hC: digest, ch: challenge, va: bitstring, vb: bitstring;
+  event(AuditorVerified(hA, hB, hC, ch, va, vb)) ==>
+    (event(ProducerSignedVA(hA, ch, va)) && event(CacheSignedVB(hB, ch, vb))).
+
+let ProducerA(skProd: skey) =
+  in(c, (hC: digest, ch: challenge));
+  let hA = merkle_root(matA) in
+  let hB = merkle_root(matB) in
+  if ch = fiat_shamir(hA, hB, hC, beacon) then
+  let va = proj_left(ch, matA) in
+  event ProducerSignedVA(hA, ch, va);
+  out(c, (va, sign((hA, ch, va), skProd))).
+
+let CacheB(skCache: skey) =
+  in(c, (hC: digest, ch: challenge));
+  let hA = merkle_root(matA) in
+  let hB = merkle_root(matB) in
+  if ch = fiat_shamir(hA, hB, hC, beacon) then
+  let vb = proj_right(matB, ch) in
+  event CacheSignedVB(hB, ch, vb);
+  out(c, (vb, sign((hB, ch, vb), skCache))).
+
+let Auditor(pkProd: pkey, pkCache: pkey) =
+  in(c, (matC: mat, hC: digest));
+  if hC = merkle_root(matC) then
+  let hA = merkle_root(matA) in
+  let hB = merkle_root(matB) in
+  let ch = fiat_shamir(hA, hB, hC, beacon) in
+  out(c, (hC, ch));
+  in(c, (va: bitstring, sigA: bitstring));
+  in(c, (vb: bitstring, sigB: bitstring));
+  let (=hA, =ch, =va) = checksign(sigA, pkProd) in
+  let (=hB, =ch, =vb) = checksign(sigB, pkCache) in
+  let sc = proj_bilinear(ch, matC) in
+  if dot_f61(va, vb) = sc then
+  event AuditorVerified(hA, hB, hC, ch, va, vb);
+  if matC <> mat_mul(matA, matB) then
+  event ForgedMatrixAccepted(matC).
+
+process
+  new skProd: skey;
+  new skCache: skey;
+  let pkProd = pk(skProd) in
+  let pkCache = pk(skCache) in
+  out(c, (pkProd, pkCache, matA, matB, beacon));
+  ( (!ProducerA(skProd)) | (!CacheB(skCache)) | (!Auditor(pkProd, pkCache)) )

@@ -1,0 +1,50 @@
+free c : channel.
+
+type ed_skey.
+type ed_pkey.
+type mldsa_skey.
+type mldsa_pkey.
+type manifest.
+type ed_sig.
+type mldsa_sig.
+type hybrid_sig.
+
+free sk_ed_compromised_pq : ed_skey [private].
+free sk_mldsa_root : mldsa_skey [private].
+
+fun ed_pk(ed_skey) : ed_pkey.
+fun ed_sign(manifest, ed_skey) : ed_sig.
+reduc forall m : manifest, sk : ed_skey;
+  ed_verify(ed_sign(m, sk), m, ed_pk(sk)) = true.
+
+fun mldsa_pk(mldsa_skey) : mldsa_pkey.
+fun mldsa_sign(manifest, mldsa_skey) : mldsa_sig.
+reduc forall m : manifest, sk : mldsa_skey;
+  mldsa_verify(mldsa_sign(m, sk), m, mldsa_pk(sk)) = true.
+
+fun pair_sig(ed_sig, mldsa_sig) : hybrid_sig [data].
+
+event ManifestPublished(manifest).
+event KernelAccepted(manifest).
+
+query attacker(sk_mldsa_root).
+query m : manifest;
+  event(KernelAccepted(m)) ==> event(ManifestPublished(m)).
+
+let Publisher(ske : ed_skey, skm : mldsa_skey) =
+  new m : manifest;
+  event ManifestPublished(m);
+  let hs = pair_sig(ed_sign(m, ske), mldsa_sign(m, skm)) in
+  out(c, (m, hs)).
+
+let BrowserVerifier(pke : ed_pkey, pkm : mldsa_pkey) =
+  in(c, (m : manifest, pair_sig(se : ed_sig, sm : mldsa_sig)));
+  if ed_verify(se, m, pke) = true then
+    if mldsa_verify(sm, m, pkm) = true then
+      event KernelAccepted(m).
+
+process
+  let pke = ed_pk(sk_ed_compromised_pq) in
+  let pkm = mldsa_pk(sk_mldsa_root) in
+  out(c, (pke, pkm, sk_ed_compromised_pq));
+  ( (!Publisher(sk_ed_compromised_pq, sk_mldsa_root)) | (!BrowserVerifier(pke, pkm)) )
