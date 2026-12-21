@@ -1,0 +1,36 @@
+[package]
+name = "bench"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+
+[[bench]]
+name = "bilinear_freivalds_128kib_auditor"
+path = "bilinear_freivalds_128kib_auditor.rs"
+harness = false
+
+[[bench]]
+name = "gf256_raptorq_rlnc_wasm_simd"
+path = "gf256_raptorq_rlnc_wasm_simd.rs"
+harness = false
+
+[[bench]]
+name = "sab_128b_false_sharing_apple_x86"
+path = "sab_128b_false_sharing_apple_x86.rs"
+harness = false
+
+[dependencies]
+pm-abi = { path = "../crates/pm-abi" }
+pm-fec-transport = { path = "../crates/pm-fec-transport" }
+pm-numerics = { path = "../crates/pm-numerics" }
+pm-telemetry-lockfree = { path = "../crates/pm-telemetry-lockfree" }
+pm-verify-adversarial = { path = "../crates/pm-verify-adversarial" }
+
+[lints]
+workspace = true
