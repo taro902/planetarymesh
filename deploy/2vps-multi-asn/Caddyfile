@@ -1,0 +1,38 @@
+{
+    auto_https on
+    servers {
+        protocols h1 h2 h3
+    }
+}
+
+{$PM_RENDEZVOUS_HOST:mesh-node-a.example.invalid} {
+    encode zstd gzip
+
+    header {
+        Cross-Origin-Opener-Policy "same-origin"
+        Cross-Origin-Embedder-Policy "require-corp"
+        Cross-Origin-Resource-Policy "same-origin"
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "geolocation=(), microphone=(), camera=()"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' wss: https:; img-src 'self' blob:; style-src 'self'; object-src 'none'; frame-ancestors 'none'"
+        -Server
+    }
+
+    handle /rendezvous/* {
+        reverse_proxy 127.0.0.1:9443 {
+            flush_interval -1
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    handle /healthz {
+        respond "OK" 200
+    }
+
+    handle {
+        root * /var/www/planetarymesh/dist
+        file_server
+    }
+}
