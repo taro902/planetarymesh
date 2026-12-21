@@ -1,0 +1,228 @@
+[package]
+name = "sim-chaos-fmea"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+name = "sim_chaos_fmea"
+path = "src/lib.rs"
+
+[dependencies]
+pm-pq-onion = { path = "../crates/pm-pq-onion" }
+pm-ternary-kv = { path = "../crates/pm-ternary-kv" }
+pm-pcd-hypernova = { path = "../crates/pm-pcd-hypernova" }
+pm-mpc-pcg = { path = "../crates/pm-mpc-pcg" }
+pm-mpc-rss = { path = "../crates/pm-mpc-rss" }
+pm-recursive-ivc = { path = "../crates/pm-recursive-ivc" }
+pm-moe-router = { path = "../crates/pm-moe-router" }
+pm-abi = { path = "../crates/pm-abi" }
+pm-fec-transport = { path = "../crates/pm-fec-transport" }
+pm-numerics = { path = "../crates/pm-numerics" }
+pm-opfs-dag = { path = "../crates/pm-opfs-dag" }
+pm-overlay-p2p = { path = "../crates/pm-overlay-p2p" }
+pm-profiler = { path = "../crates/pm-profiler" }
+pm-scheduler = { path = "../crates/pm-scheduler" }
+pm-telemetry-lockfree = { path = "../crates/pm-telemetry-lockfree" }
+pm-tlsf-vram = { path = "../crates/pm-tlsf-vram" }
+pm-verify-adversarial = { path = "../crates/pm-verify-adversarial" }
+pm-consensus-dag = { path = "../crates/pm-consensus-dag" }
+pm-wgsl-jit = { path = "../crates/pm-wgsl-jit" }
+pm-zk-sumcheck = { path = "../crates/pm-zk-sumcheck" }
+pm-mla-latent = { path = "../crates/pm-mla-latent" }
+pm-eagle-disagg = { path = "../crates/pm-eagle-disagg" }
+pm-webgpu-prover = { path = "../crates/pm-webgpu-prover" }
+pm-mpc-fss = { path = "../crates/pm-mpc-fss" }
+pm-pq-sig-mixnet = { path = "../crates/pm-pq-sig-mixnet" }
+pm-rln-dht = { path = "../crates/pm-rln-dht" }
+pm-lattice-pcd = { path = "../crates/pm-lattice-pcd" }
+pm-lora-pir-rag = { path = "../crates/pm-lora-pir-rag" }
+
+[[test]]
+name = "fmea_p1_rns_crt_vs_minami_ozaki_outliers"
+path = "scenarios/fmea_p1_rns_crt_vs_minami_ozaki_outliers.rs"
+
+[[test]]
+name = "fmea_p1_tdr_jetsam_bank_conflict"
+path = "scenarios/fmea_p1_tdr_jetsam_bank_conflict.rs"
+
+[[test]]
+name = "fmea_p2_partition_50pct_flash_crowd_100k"
+path = "scenarios/fmea_p2_partition_50pct_flash_crowd_100k.rs"
+
+[[test]]
+name = "fmea_p2_quartz_skew_ntp_dcsctp_bloat"
+path = "scenarios/fmea_p2_quartz_skew_ntp_dcsctp_bloat.rs"
+
+[[test]]
+name = "fmea_p2_rlnc_relay_pollution_replay"
+path = "scenarios/fmea_p2_rlnc_relay_pollution_replay.rs"
+
+[[test]]
+name = "fmea_p3_cow_12_5_oom_multitab_collision"
+path = "scenarios/fmea_p3_cow_12_5_oom_multitab_collision.rs"
+
+[[test]]
+name = "fmea_p3_streaming_fednova_heterogeneous_steps"
+path = "scenarios/fmea_p3_streaming_fednova_heterogeneous_steps.rs"
+
+[[test]]
+name = "fmea_p3_thermal_cascade_hedge_storm"
+path = "scenarios/fmea_p3_thermal_cascade_hedge_storm.rs"
+
+[[test]]
+name = "fmea_p4_bilinear_freivalds_collusion_trap"
+path = "scenarios/fmea_p4_bilinear_freivalds_collusion_trap.rs"
+
+[[test]]
+name = "fmea_p4_bisection_6round_griefing_stress"
+path = "scenarios/fmea_p4_bisection_6round_griefing_stress.rs"
+
+[[test]]
+name = "fmea_p4_sleeper_cell_500_sybil_eclipse"
+path = "scenarios/fmea_p4_sleeper_cell_500_sybil_eclipse.rs"
+
+[[test]]
+name = "fmea_p5_frame_budget_300us_4k_dpi_overflow"
+path = "scenarios/fmea_p5_frame_budget_300us_4k_dpi_overflow.rs"
+
+[[test]]
+name = "fmea_p6_bgp_eclipse_fiber_rtt_spoof"
+path = "scenarios/fmea_p6_bgp_eclipse_fiber_rtt_spoof.rs"
+
+[[test]]
+name = "fmea_p6_dag_bft_33pct_equivocation"
+path = "scenarios/fmea_p6_dag_bft_33pct_equivocation.rs"
+
+[[test]]
+name = "fmea_p6_mobile_wifi_5g_0rtt_handoff"
+path = "scenarios/fmea_p6_mobile_wifi_5g_0rtt_handoff.rs"
+
+[[test]]
+name = "fmea_p6_nonlinear_1bit_backdoor_logup"
+path = "scenarios/fmea_p6_nonlinear_1bit_backdoor_logup.rs"
+
+[[test]]
+name = "fmea_p6_opfs_triple_erasure_safari_itp"
+path = "scenarios/fmea_p6_opfs_triple_erasure_safari_itp.rs"
+
+[[test]]
+name = "fmea_p7_gpu_indirect_queue_saturation"
+path = "scenarios/fmea_p7_gpu_indirect_queue_saturation.rs"
+
+[[test]]
+name = "fmea_p7_moe_hotspot_churn_byzantine"
+path = "scenarios/fmea_p7_moe_hotspot_churn_byzantine.rs"
+
+[[test]]
+name = "fmea_p7_mpc_rss_1bit_spdz_forgery"
+path = "scenarios/fmea_p7_mpc_rss_1bit_spdz_forgery.rs"
+
+[[test]]
+name = "fmea_p7_opfs_post_erasure_timeout_lrc"
+path = "scenarios/fmea_p7_opfs_post_erasure_timeout_lrc.rs"
+
+[[test]]
+name = "fmea_p7_recursive_ivc_forged_splice"
+path = "scenarios/fmea_p7_recursive_ivc_forged_splice.rs"
+
+[lints]
+workspace = true
+
+[[test]]
+name = "fmea_p8_pcg_n_minus_1_collusion_spdz"
+path = "scenarios/fmea_p8_pcg_n_minus_1_collusion_spdz.rs"
+
+[[test]]
+name = "fmea_p8_whir_pcd_rate_shrink_forgery"
+path = "scenarios/fmea_p8_whir_pcd_rate_shrink_forgery.rs"
+
+[[test]]
+name = "fmea_p8_ternary_bitflip_and_pagedkv_isolation"
+path = "scenarios/fmea_p8_ternary_bitflip_and_pagedkv_isolation.rs"
+
+[[test]]
+name = "fmea_p8_ring_attention_mid_prefix_churn"
+path = "scenarios/fmea_p8_ring_attention_mid_prefix_churn.rs"
+
+[[test]]
+name = "fmea_p8_mlkem768_downgrade_and_onion_corr"
+path = "scenarios/fmea_p8_mlkem768_downgrade_and_onion_corr.rs"
+
+[[test]]
+name = "fmea_p8_multipath_30pct_burst_loss_fec"
+path = "scenarios/fmea_p8_multipath_30pct_burst_loss_fec.rs"
+
+[[test]]
+name = "fmea_p8_gpu_timestamp_governor_overrun"
+path = "scenarios/fmea_p8_gpu_timestamp_governor_overrun.rs"
+
+[[test]]
+name = "fmea_p8_flight_recorder_wraparound_integrity"
+path = "scenarios/fmea_p8_flight_recorder_wraparound_integrity.rs"
+
+[[test]]
+name = "fmea_p9_mla_latent_q2_dequant_fault"
+path = "scenarios/fmea_p9_mla_latent_q2_dequant_fault.rs"
+
+[[test]]
+name = "fmea_p9_e8p_codebook_bitflip_recovery"
+path = "scenarios/fmea_p9_e8p_codebook_bitflip_recovery.rs"
+
+[[test]]
+name = "fmea_p9_webgpu_prover_sumcheck_forgery"
+path = "scenarios/fmea_p9_webgpu_prover_sumcheck_forgery.rs"
+
+[[test]]
+name = "fmea_p9_eagle3_draft_rollback_integrity"
+path = "scenarios/fmea_p9_eagle3_draft_rollback_integrity.rs"
+
+[[test]]
+name = "fmea_p9_disagg_prefill_decode_kv_reroute"
+path = "scenarios/fmea_p9_disagg_prefill_decode_kv_reroute.rs"
+
+[[test]]
+name = "fmea_p9_mpc_fss_dpf_dcf_share_corruption"
+path = "scenarios/fmea_p9_mpc_fss_dpf_dcf_share_corruption.rs"
+
+[[test]]
+name = "fmea_p9_pq_sig_and_loopix_replay_drop"
+path = "scenarios/fmea_p9_pq_sig_and_loopix_replay_drop.rs"
+
+[[test]]
+name = "fmea_p9_zk_rln_double_signal_slashing"
+path = "scenarios/fmea_p9_zk_rln_double_signal_slashing.rs"
+
+[[test]]
+name = "fmea_p10_megakernel_shmem_tiling_overflow"
+path = "scenarios/fmea_p10_megakernel_shmem_tiling_overflow.rs"
+
+[[test]]
+name = "fmea_p10_latticefold16_ajtai_norm_reject"
+path = "scenarios/fmea_p10_latticefold16_ajtai_norm_reject.rs"
+
+[[test]]
+name = "fmea_p10_federated_lora_byzantine_clip"
+path = "scenarios/fmea_p10_federated_lora_byzantine_clip.rs"
+
+[[test]]
+name = "fmea_p10_opfs_pir_dpf_oob_privacy_pad"
+path = "scenarios/fmea_p10_opfs_pir_dpf_oob_privacy_pad.rs"
+
+[[test]]
+name = "fmea_p10_ct_taint_refinement_lockdown"
+path = "scenarios/fmea_p10_ct_taint_refinement_lockdown.rs"
+
+[[test]]
+name = "fmea_p10_tit_for_tat_freerider_isolation"
+path = "scenarios/fmea_p10_tit_for_tat_freerider_isolation.rs"
+
+[[test]]
+name = "fmea_p10_sab_cl17_cl24_torn_write_guard"
+path = "scenarios/fmea_p10_sab_cl17_cl24_torn_write_guard.rs"
+
+[[test]]
+name = "fmea_p10_cascade_forensic_replay"
+path = "scenarios/fmea_p10_cascade_forensic_replay.rs"
