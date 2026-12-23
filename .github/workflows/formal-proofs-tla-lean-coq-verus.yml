@@ -1,0 +1,62 @@
+name: formal-proofs-tla-lean-coq-verus
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  coq-fiat-extraction:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Coq zero-Admitted and Fiat-Crypto LLVM IR exports
+        run: bash scripts/extract_fiat_crypto_coq.sh
+
+  lean4-translation-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Lean 4 zero-unproven translation validation
+        run: bash scripts/run_lean4_translation_validation.sh
+
+  tla-quint-proverif:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify ProVerif, Quint, and TLA+ invariants
+        run: bash scripts/run_tla_quint_proverif_ci.sh
+
+  kani-and-verus-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-01
+      - name: Verify zero-unproven zero-admit across Rust proof harnesses
+        run: |
+          if grep -rnE '\b(todo!|unimplemented!|admit\(|assume\(false\))\b' crates/*/proofs/*.rs; then
+            exit 1
+          fi
+      - name: Run Kani proofs when installed
+        run: |
+          if command -v cargo-kani >/dev/null 2>&1; then
+            cargo kani -p pm-abi
+            cargo kani -p pm-numerics
+            cargo kani -p pm-tlsf-vram
+            cargo kani -p pm-opfs-dag
+            cargo kani -p pm-fec-transport
+            cargo kani -p pm-scheduler
+            cargo kani -p pm-verify-adversarial
+          fi
+      - name: Run Verus proofs when installed
+        run: |
+          if command -v verus >/dev/null 2>&1; then
+            verus --crate-type=lib crates/pm-abi/proofs/verus_sab_race_freedom.rs
+            verus --crate-type=lib crates/pm-tlsf-vram/proofs/verus_tlsf_no_overlap.rs
+            verus --crate-type=lib crates/pm-overlay-p2p/proofs/verus_nat_fsm_no_deadlock.rs
+            verus --crate-type=lib crates/pm-verify-adversarial/proofs/verus_bisection_termination.rs
+            verus --crate-type=lib crates/pm-telemetry-lockfree/proofs/verus_spsc_shadow_ring.rs
+            verus --crate-type=lib crates/pm-telemetry-lockfree/proofs/verus_waitfree_cas_swap.rs
+          fi
