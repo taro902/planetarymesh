@@ -1,0 +1,67 @@
+name: chaos-fmea-browser-matrix
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-fmea-12-scenarios:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-10-01
+      - name: Execute all 30 FMEA chaos scenarios
+        run: cargo test -p sim-chaos-fmea --release
+      - name: Execute Rust microbenchmarks
+        run: cargo bench -p bench
+
+  playwright-4browser-matrix:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium-dawn
+            browser: chromium
+          - project: firefox-wgpu
+            browser: firefox
+          - project: mobile-tbdr
+            browser: chromium
+          - project: webkit-metal
+            browser: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm and workspace dependencies
+        run: |
+          npm install -g pnpm@10.18.0
+          pnpm install --no-frozen-lockfile
+      - name: Strict TypeScript typecheck across packages, matrix harness, and Playwright specs
+        run: |
+          pnpm --filter @planetarymesh/browser-shim run typecheck
+          pnpm exec tsc --noEmit -p packages/ui-cockpit/tsconfig.json
+          pnpm exec tsc --noEmit --strict --target ES2022 --module NodeNext --moduleResolution NodeNext tests/playwright_webgpu_matrix.ts
+          pnpm exec tsc --noEmit --strict --target ES2022 --module ESNext --moduleResolution Bundler --lib ES2022,DOM --skipLibCheck sim-chaos-fmea/browser-matrix/*.spec.ts
+      - name: Install Playwright browser runtime
+        run: pnpm exec playwright install --with-deps "${{ matrix.browser }}"
+      - name: Verify COOP/COEP/CORP isolation headers and run browser matrix spec
+        run: |
+          bash scripts/serve_coop_coep_dev.sh &
+          SERVER_PID=$!
+          trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsSI http://127.0.0.1:4173/ >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          HEADERS="$(curl -fsSI http://127.0.0.1:4173/)"
+          echo "${HEADERS}" | grep -iq "Cross-Origin-Opener-Policy: same-origin"
+          echo "${HEADERS}" | grep -iq "Cross-Origin-Embedder-Policy: require-corp"
+          echo "${HEADERS}" | grep -iq "Cross-Origin-Resource-Policy: same-origin"
+          pnpm exec playwright test -c sim-chaos-fmea/browser-matrix/playwright.config.ts --project="${{ matrix.project }}"
