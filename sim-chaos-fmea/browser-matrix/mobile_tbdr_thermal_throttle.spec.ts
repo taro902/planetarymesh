@@ -70,6 +70,8 @@ test("mobile TBDR clamps 3x DPR viewport <= 1080p, 0 overflow, >= 44px controls,
       innerWidth,
       smallControls,
       uniqueRgbColors,
+      theme: document.querySelector("[data-pm-cockpit='v2']")?.getAttribute("data-theme") ?? "",
+      bodyBg: getComputedStyle(document.body).backgroundColor,
     };
   });
 
@@ -80,6 +82,8 @@ test("mobile TBDR clamps 3x DPR viewport <= 1080p, 0 overflow, >= 44px controls,
   expect(result.scrollWidth).toBeLessThanOrEqual(result.innerWidth);
   expect(result.smallControls).toEqual([]);
   expect(result.uniqueRgbColors).toBeGreaterThan(10);
+  expect(result.theme).toBe("dark");
+  expect(result.bodyBg).toBe("rgb(29, 32, 33)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

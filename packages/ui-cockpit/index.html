@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>PlanetaryMesh Instrument</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f5f3ee' stroke='%2318181b' stroke-width='2'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23d9480f'%2F%3E%3C%2Fsvg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%231d2021' stroke='%23ebdbb2' stroke-width='2'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23fe8019'%2F%3E%3C%2Fsvg%3E">
   <link rel="stylesheet" href="/styles/cockpit.css">
 </head>
 <body>
@@ -16,21 +16,23 @@
     let cachedWasm = null;
 
     async function probeWasm() {
+      const t0 = performance.now();
       try {
         const manResp = await fetch("/wasm/manifest.json", { cache: "no-store" });
         if (!manResp.ok) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "No manifest" };
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "No manifest", probeUs: Math.round((performance.now() - t0) * 1000) };
         }
         const manifest = await manResp.json();
         if (!manifest.available) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "WASM not built" };
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "WASM not built", probeUs: Math.round((performance.now() - t0) * 1000) };
         }
         if (cachedWasm === null) {
           cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
         }
         if (cachedWasm === null) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "Fetch failed" };
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "Fetch failed", probeUs: Math.round((performance.now() - t0) * 1000) };
         }
+        const p0 = performance.now();
         const ex = cachedWasm.exports;
         const kvFn = ex["pm_disagg_kv_handoff_validate"];
         const tftFn = ex["pm_tit_for_tat_credit_step"];
@@ -47,12 +49,13 @@
           kvHandoffOk: kvOk,
           titForTatBps: tftBps,
           dpfTargetEval: dpfVal,
-          note: "Live C-ABI OK"
+          note: "Live C-ABI OK",
+          probeUs: Math.max(1, Math.round((performance.now() - p0) * 1000))
         };
         globalThis.__PM_WASM_PROBE__ = report;
         return report;
       } catch (err) {
-        return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: err instanceof Error ? err.message : "Error" };
+        return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: err instanceof Error ? err.message : "Error", probeUs: Math.round((performance.now() - t0) * 1000) };
       }
     }
 
@@ -71,7 +74,7 @@
           container: mountEl,
           sab: sab.buffer,
           language: "en",
-          theme: "light",
+          theme: "dark",
           shaderBaseUrl: "/shaders",
           seedDemoTelemetry: true,
           wasmReport,

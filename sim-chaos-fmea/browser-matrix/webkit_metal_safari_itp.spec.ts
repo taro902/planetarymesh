@@ -68,6 +68,8 @@ test("webkit WebCrypto non-extractable identity, WebLock lease, and live cockpit
       opfsLeafBytes,
       opfsWireSymbols,
       uniqueRgbColors,
+      theme: document.querySelector("[data-pm-cockpit='v2']")?.getAttribute("data-theme") ?? "",
+      bodyBg: getComputedStyle(document.body).backgroundColor,
     };
   });
 
@@ -76,6 +78,8 @@ test("webkit WebCrypto non-extractable identity, WebLock lease, and live cockpit
   expect(check.opfsLeafBytes).toBe(286720);
   expect(check.opfsWireSymbols).toBe(256);
   expect(check.uniqueRgbColors).toBeGreaterThan(10);
+  expect(check.theme).toBe("dark");
+  expect(check.bodyBg).toBe("rgb(29, 32, 33)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

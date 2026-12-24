@@ -169,6 +169,8 @@ export {
     mat4LookAt,
     mat4Mul,
     mat4PerspectiveWebGpu,
+    resetCamera,
+    stepCameraInertia,
     type OrbitCameraState,
 } from "./camera_math.js";
 
@@ -239,5 +241,6 @@ export type {
     GpuTextureLike,
     GpuTextureViewLike,
     PassTimingMicros,
+    RenderViewportMode,
     WasmProbeReport,
 } from "./webgpu_types.js";

@@ -4,16 +4,105 @@ export interface OrbitCameraState {
   distance: number;
   projBlend: number;
   targetProjBlend: number;
+  yawVel: number;
+  pitchVel: number;
+  zoomVel: number;
+  autoOrbit: boolean;
+  fov: number;
+}
+
+export interface ProjBasis {
+  cy: number;
+  sy: number;
+  cp: number;
+  sp: number;
+  dist: number;
+  cx: number;
+  cy2: number;
+  sc: number;
+  fov: number;
 }
 
 export function createDefaultCamera(): OrbitCameraState {
   return {
-    yawRad: 0.42,
-    pitchRad: 0.24,
-    distance: 3.15,
-    projBlend: 0.0,
-    targetProjBlend: 0.0,
+    yawRad: 0.45,
+    pitchRad: 0.34,
+    distance: 3.1,
+    projBlend: 0,
+    targetProjBlend: 0,
+    yawVel: 0,
+    pitchVel: 0,
+    zoomVel: 0,
+    autoOrbit: true,
+    fov: 1.55,
   };
+}
+
+export function resetCamera(c: OrbitCameraState): void {
+  const o = c.autoOrbit;
+  Object.assign(c, createDefaultCamera(), { autoOrbit: o });
+}
+
+export function stepCameraInertia(
+  c: OrbitCameraState,
+  dt: number,
+  drag: boolean,
+  paused: boolean,
+): void {
+  const d = Math.min(0.05, Math.max(0.001, dt));
+  const damp = Math.pow(0.06, d);
+  if (!drag) {
+    c.yawRad += c.yawVel * d;
+    c.pitchRad = Math.max(-1.25, Math.min(1.25, c.pitchRad + c.pitchVel * d));
+    c.distance = Math.max(1.75, Math.min(6.0, c.distance + c.zoomVel * d));
+    c.yawVel *= damp;
+    c.pitchVel *= damp;
+    c.zoomVel *= damp;
+    if (c.autoOrbit && !paused && Math.abs(c.yawVel) < 0.02) {
+      c.yawRad += d * 0.22;
+    }
+  }
+}
+
+export function makeProjector(
+  yaw: number,
+  pitch: number,
+  dist: number,
+  cx: number,
+  cy2: number,
+  sc: number,
+  fov = 1.55,
+): ProjBasis {
+  return {
+    cy: Math.cos(yaw),
+    sy: Math.sin(yaw),
+    cp: Math.cos(pitch),
+    sp: Math.sin(pitch),
+    dist,
+    cx,
+    cy2,
+    sc,
+    fov,
+  };
+}
+
+export function projectPoint(
+  b: ProjBasis,
+  x: number,
+  y: number,
+  z: number,
+  out: number[],
+): void {
+  const x1 = x * b.cy + z * b.sy;
+  const z1 = -x * b.sy + z * b.cy;
+  const y2 = y * b.cp - z1 * b.sp;
+  const z2 = y * b.sp + z1 * b.cp;
+  const denom = Math.max(0.35, b.dist - z2);
+  const inv = b.fov / denom;
+  out[0] = b.cx + x1 * inv * b.sc;
+  out[1] = b.cy2 - y2 * inv * b.sc;
+  out[2] = z2;
+  out[3] = inv;
 }
 
 export function mat4PerspectiveWebGpu(

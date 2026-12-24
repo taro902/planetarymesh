@@ -54,6 +54,8 @@ test("firefox non-COOP SAB fallback, 1000us RFP midpoint estimator bounds, and l
       coarseErr,
       fineErr,
       uniqueRgbColors,
+      theme: document.querySelector("[data-pm-cockpit='v2']")?.getAttribute("data-theme") ?? "",
+      bodyBg: getComputedStyle(document.body).backgroundColor,
     };
   });
 
@@ -62,6 +64,8 @@ test("firefox non-COOP SAB fallback, 1000us RFP midpoint estimator bounds, and l
   expect(metrics.coarseErr).toBeCloseTo(0.125, 6);
   expect(metrics.fineErr).toBeCloseTo(0.025, 6);
   expect(metrics.uniqueRgbColors).toBeGreaterThan(10);
+  expect(metrics.theme).toBe("dark");
+  expect(metrics.bodyBg).toBe("rgb(29, 32, 33)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

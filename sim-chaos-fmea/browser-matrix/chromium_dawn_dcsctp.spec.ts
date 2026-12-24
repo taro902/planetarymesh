@@ -87,6 +87,9 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
     const fnvBadges = document.querySelector("[data-pm-section='cl17-cl24']")?.textContent?.includes("FNV OK") ?? false;
     const deckText = document.querySelector("[data-pm-deck='flight-recorder']")?.textContent ?? "";
 
+    const rootEl = document.querySelector("[data-pm-cockpit='v2']");
+    const bodyBg = getComputedStyle(document.body).backgroundColor;
+
     return {
       isolated: globalThis.crossOriginIsolated === true,
       byteLength: buf.byteLength,
@@ -100,6 +103,8 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
       hasCl17,
       fnvBadges,
       rawLeak: deckText.includes("sub=") || deckText.includes("sev="),
+      theme: rootEl?.getAttribute("data-theme") ?? "",
+      bodyBg,
       wasmProbe: g.__PM_WASM_PROBE__ ?? null,
     };
   });
@@ -116,13 +121,16 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
   expect(result.hasCl17).toBe(true);
   expect(result.fnvBadges).toBe(true);
   expect(result.rawLeak).toBe(false);
+  expect(result.theme).toBe("dark");
+  expect(result.bodyBg).toBe("rgb(29, 32, 33)");
 
   const manifest = await page.evaluate(async () => {
     const r = await fetch("/wasm/manifest.json");
     return (await r.json()) as { available: boolean };
   });
   const gProc = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process;
-  if (manifest.available || gProc?.env?.["GITHUB_ACTIONS"] !== "true") {
+  const checkWasm = manifest.available || gProc?.env?.["GITHUB_ACTIONS"] !== "true";
+  if (checkWasm) {
     expect(result.wasmProbe).not.toBeNull();
     expect(result.wasmProbe?.loaded).toBe(true);
     expect(result.wasmProbe?.abiVersion).toBe(1);
@@ -155,6 +163,50 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
     expect(cols).toBeGreaterThan(10);
   }
 
+  for (const mode of ["ascii", "split", "3d"] as const) {
+    await page.locator(`[data-render-mode='${mode}']`).click();
+    await page.waitForTimeout(140);
+    const cols = await page.evaluate(() => {
+      const canvas = document.querySelector("[data-pm-canvas='active']") as HTMLCanvasElement | null;
+      if (canvas === null) return 0;
+      const probe = document.createElement("canvas");
+      probe.width = 240;
+      probe.height = 140;
+      const pctx = probe.getContext("2d");
+      if (pctx === null) return 0;
+      pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
+      const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
+      const s = new Set<number>();
+      for (let i = 0; i < img.length; i += 16) {
+        s.add((img[i] << 16) | (img[i + 1] << 8) | img[i + 2]);
+      }
+      return s.size;
+    });
+    expect(cols).toBeGreaterThan(10);
+  }
+
+  await page.getByRole("button", { name: ">_ Console" }).click();
+  await expect(page.locator("[data-pm-console='drawer']")).toBeVisible();
+  const cmdInput = page.locator("input[aria-label='WASM Console Command']");
+  if (checkWasm) {
+    await cmdInput.fill("probe");
+    await cmdInput.press("Enter");
+    await page.waitForTimeout(180);
+    await expect(page.locator("[data-pm-console-log='output']")).toContainText("pm_abi_version=1");
+    await expect(page.locator("[data-pm-console-log='output']")).toContainText("5115904");
+  }
+  await cmdInput.fill("sab");
+  await cmdInput.press("Enter");
+  await expect(page.locator("[data-pm-console-log='output']")).toContainText("0x504D4D4C");
+  await cmdInput.press("Escape");
+  await page.keyboard.press("2");
+  await expect(page.locator("[data-lens='1']")).toHaveAttribute("data-active", "true");
+  await page.keyboard.press("a");
+  await expect(page.locator("[data-render-mode='ascii']")).toHaveAttribute("data-active", "true");
+  await page.keyboard.press("f");
+  await page.getByRole("button", { name: ">_ Console" }).click();
+  await expect(page.locator("[data-pm-console='drawer']")).toBeHidden();
+
   await page.getByRole("button", { name: "Inject Fault" }).click();
   await page.getByRole("button", { name: "Prev Incident" }).click();
   await page.getByRole("button", { name: "Step -1 Frame" }).click();
@@ -173,10 +225,10 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
   await expect(page.getByRole("button", { name: "Insiden Sebelumnya" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ekspor JSON Forensik Bebas PII" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Tema Gelap" }).click();
-  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Tema Terang" }).click();
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "light");
+  await page.getByRole("button", { name: "Tema Gelap" }).click();
+  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "dark");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

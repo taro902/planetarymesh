@@ -1,5 +1,6 @@
 export type CockpitLanguage = "id" | "en" | "zh" | "ja" | "es" | "de";
 export type CockpitTheme = "light" | "dark";
+export type RenderViewportMode = "3d" | "ascii" | "split";
 
 export interface WasmProbeReport {
     readonly loaded: boolean;
@@ -11,6 +12,7 @@ export interface WasmProbeReport {
     readonly titForTatBps: number;
     readonly dpfTargetEval: number;
     readonly note: string;
+    readonly probeUs?: number;
 }
 
 export interface GpuFeatureSetLike {
