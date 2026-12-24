@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanetaryMesh Instrument</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%23f5f3ee' stroke='%2318181b' stroke-width='2'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23d9480f'%2F%3E%3C%2Fsvg%3E">
+  <link rel="stylesheet" href="/styles/cockpit.css">
+</head>
+<body>
+  <div id="pm-cockpit-mount"></div>
+  <script type="module">
+    import { bootstrapSabMemory, instantiatePlanetaryWasm, validateSabControlWords } from "/browser-shim/index.js";
+    import { mountPlanetaryMeshCockpit } from "/dist/index.js";
+
+    let cachedWasm = null;
+
+    async function probeWasm() {
+      try {
+        const manResp = await fetch("/wasm/manifest.json", { cache: "no-store" });
+        if (!manResp.ok) {
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "No manifest" };
+        }
+        const manifest = await manResp.json();
+        if (!manifest.available) {
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "WASM not built" };
+        }
+        if (cachedWasm === null) {
+          cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
+        }
+        if (cachedWasm === null) {
+          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "Fetch failed" };
+        }
+        const ex = cachedWasm.exports;
+        const kvFn = ex["pm_disagg_kv_handoff_validate"];
+        const tftFn = ex["pm_tit_for_tat_credit_step"];
+        const dpfFn = ex["pm_mpc_fss_dpf_point_eval"];
+        const kvOk = typeof kvFn === "function" ? kvFn(4, 8, 8) === 1 : false;
+        const tftBps = typeof tftFn === "function" ? Number(tftFn(7n, 1000n, 400n, 2000n, 500n)) : 0;
+        const dpfVal = typeof dpfFn === "function" ? Number(dpfFn(3, 3, 16, 17, 29)) : 0;
+        const report = {
+          loaded: true,
+          sharedMemory: cachedWasm.sharedMemory,
+          abiVersion: cachedWasm.abiVersion,
+          sabTotalBytes: cachedWasm.sabTotalBytes,
+          exportFunctionCount: cachedWasm.exportFunctionCount,
+          kvHandoffOk: kvOk,
+          titForTatBps: tftBps,
+          dpfTargetEval: dpfVal,
+          note: "Live C-ABI OK"
+        };
+        globalThis.__PM_WASM_PROBE__ = report;
+        return report;
+      } catch (err) {
+        return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: err instanceof Error ? err.message : "Error" };
+      }
+    }
+
+    async function boot() {
+      const sab = bootstrapSabMemory(false);
+      validateSabControlWords(sab.ctrlI32, sab.mode === "shared_array_buffer");
+      globalThis.__PM_SAB_INFO__ = {
+        mode: sab.mode,
+        byteLength: sab.buffer.byteLength,
+        crossOriginIsolated: globalThis.crossOriginIsolated === true
+      };
+      const wasmReport = await probeWasm();
+      const mountEl = document.getElementById("pm-cockpit-mount");
+      if (mountEl !== null) {
+        const app = await mountPlanetaryMeshCockpit({
+          container: mountEl,
+          sab: sab.buffer,
+          language: "en",
+          theme: "light",
+          shaderBaseUrl: "/shaders",
+          seedDemoTelemetry: true,
+          wasmReport,
+          onProbeWasm: probeWasm
+        });
+        globalThis.__PM_COCKPIT_APP__ = app;
+      }
+    }
+
+    void boot();
+  </script>
+</body>
+</html>

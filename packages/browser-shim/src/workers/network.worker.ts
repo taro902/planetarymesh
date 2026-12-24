@@ -1,6 +1,7 @@
-import { attachExistingSab, type SabBootstrapHandle } from "../sab_bootstrap_fallback";
-import { WIRE_MAX_PACKET_BYTES } from "../webrtc_unreliable_channel";
-import type { WorkerInitPayload } from "../worker_pool_spawner";
+import { attachExistingSab, type SabBootstrapHandle } from "../sab_bootstrap_fallback.js";
+import { instantiatePlanetaryWasm } from "../wasm_shared_loader.js";
+import { WIRE_MAX_PACKET_BYTES } from "../webrtc_unreliable_channel.js";
+import type { WorkerInitPayload } from "../worker_pool_spawner.js";
 
 interface NetworkWasmExports {
   pm_net_dcsctp_can_send(bufferedBytes: number, bdpBytes: number, packetBytes: number): number;
@@ -20,32 +21,37 @@ let sabHandle: SabBootstrapHandle | null = null;
 let wasmExports: NetworkWasmExports | null = null;
 let rxFrames = 0;
 
-async function loadNetworkWasm(wasmUrl: string): Promise<NetworkWasmExports | null> {
-  if (wasmUrl.length === 0) {
-    return null;
-  }
-  try {
-    const resp = await fetch(wasmUrl);
-    if (!resp.ok) {
-      return null;
-    }
-    const bytes = await resp.arrayBuffer();
-    const inst = await WebAssembly.instantiate(bytes, {});
-    return inst.instance.exports as unknown as NetworkWasmExports;
-  } catch {
-    return null;
-  }
-}
-
 self.onmessage = (ev: MessageEvent<WorkerInitPayload | NetworkCommand>) => {
   const msg = ev.data;
   if (msg.type === "pm_init") {
     const init = msg as WorkerInitPayload;
     sabHandle = attachExistingSab(init.sab);
     void (async () => {
-      wasmExports = await loadNetworkWasm(init.wasmUrl);
+      let wasmLoaded = false;
+      let sharedMemory = false;
+      let abiVersion = 0;
+      let sabTotalBytes = 0;
+      let exportFunctionCount = 0;
+      try {
+        const res = await instantiatePlanetaryWasm(init.wasmUrl, init.wasmMemory);
+        if (res !== null) {
+          wasmExports = res.exports as unknown as NetworkWasmExports;
+          wasmLoaded = true;
+          sharedMemory = res.sharedMemory;
+          abiVersion = res.abiVersion;
+          sabTotalBytes = res.sabTotalBytes;
+          exportFunctionCount = res.exportFunctionCount;
+        }
+      } catch {
+        wasmExports = null;
+      }
       self.postMessage({
         type: "pm_network_ready",
+        wasmLoaded,
+        sharedMemory,
+        abiVersion,
+        sabTotalBytes,
+        exportFunctionCount,
         sabMode: sabHandle?.mode ?? "message_channel_fallback",
       });
     })();
@@ -57,7 +63,7 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | NetworkCommand>) => {
     const bdp = msg.bdpBytes ?? 131072;
     const pkt = msg.packetBytes ?? WIRE_MAX_PACKET_BYTES;
     const allowed =
-      wasmExports !== null
+      wasmExports !== null && typeof wasmExports.pm_net_dcsctp_can_send === "function"
         ? wasmExports.pm_net_dcsctp_can_send(buffered, bdp, pkt) === 1
         : buffered + pkt <= Math.max(16384, Math.min(65536, Math.floor(bdp / 2)));
     self.postMessage({ type: "pm_tx_gate_result", allowed });
@@ -66,7 +72,10 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | NetworkCommand>) => {
 
   if (msg.type === "pm_weibull_probe") {
     const age = msg.sessionAgeSecs ?? 10;
-    const nextSecs = wasmExports !== null ? wasmExports.pm_net_weibull_probe_secs(age) : 15;
+    const nextSecs =
+      wasmExports !== null && typeof wasmExports.pm_net_weibull_probe_secs === "function"
+        ? wasmExports.pm_net_weibull_probe_secs(age)
+        : 15;
     self.postMessage({ type: "pm_weibull_probe_result", nextProbeSecs: nextSecs });
     return;
   }

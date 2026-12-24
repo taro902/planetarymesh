@@ -1,4 +1,4 @@
-import type { SabBootstrapHandle } from "./sab_bootstrap_fallback";
+import type { SabBootstrapHandle } from "./sab_bootstrap_fallback.js";
 
 export type WorkerKind = "compute" | "network" | "codec_crypto" | "render";
 
@@ -14,6 +14,7 @@ export interface WorkerInitPayload {
   readonly type: "pm_init";
   readonly role: WorkerKind;
   readonly wasmUrl: string;
+  readonly wasmMemory?: WebAssembly.Memory;
   readonly sab: SharedArrayBuffer | ArrayBuffer;
   readonly sabMode: "shared_array_buffer" | "message_channel_fallback";
   readonly canvas?: OffscreenCanvas;
@@ -26,11 +27,12 @@ export class WorkerPoolSpawner {
     urls: WorkerBootstrapUrls,
     sab: SabBootstrapHandle,
     offscreenCanvas?: OffscreenCanvas,
+    wasmMemory?: WebAssembly.Memory,
   ): void {
-    this.spawnOne("compute", urls.compute, urls.wasmUrl, sab);
-    this.spawnOne("network", urls.network, urls.wasmUrl, sab);
-    this.spawnOne("codec_crypto", urls.codecCrypto, urls.wasmUrl, sab);
-    this.spawnOne("render", urls.render, urls.wasmUrl, sab, offscreenCanvas);
+    this.spawnOne("compute", urls.compute, urls.wasmUrl, sab, undefined, wasmMemory);
+    this.spawnOne("network", urls.network, urls.wasmUrl, sab, undefined, wasmMemory);
+    this.spawnOne("codec_crypto", urls.codecCrypto, urls.wasmUrl, sab, undefined, wasmMemory);
+    this.spawnOne("render", urls.render, urls.wasmUrl, sab, offscreenCanvas, wasmMemory);
   }
 
   public getWorker(kind: WorkerKind): Worker | undefined {
@@ -69,6 +71,7 @@ export class WorkerPoolSpawner {
     wasmUrl: string,
     sab: SabBootstrapHandle,
     canvas?: OffscreenCanvas,
+    wasmMemory?: WebAssembly.Memory,
   ): void {
     const worker = new Worker(scriptUrl, { type: "module", name: `pm_${role}` });
     this.workers.set(role, worker);
@@ -77,6 +80,7 @@ export class WorkerPoolSpawner {
       type: "pm_init",
       role,
       wasmUrl,
+      ...(wasmMemory !== undefined ? { wasmMemory } : {}),
       sab: sab.mode === "shared_array_buffer" ? sab.buffer : sab.buffer.slice(0),
       sabMode: sab.mode,
       ...(canvas !== undefined ? { canvas } : {}),

@@ -61,8 +61,8 @@ export class OverlayBatchBuilder {
       this.push(-0.96, 0.72, -0.34, 0.94, 0.0627, 0.0784, 0.102, 0.92, bR, bG, bB, 1.0, 1.0, 0, 1, 1);
       for (let i = 0; i < 8; i += 1) {
         const x0 = -0.94 + i * 0.072;
-        const fill = ((frame.dagRound + i * 3) % 10) / 10.0;
-        const eqFault = frame.dagEquivocations > 0 && i === 7;
+        const fill = ((frame.dagCommittedWave + i * 3) % 10) / 10.0;
+        const eqFault = frame.dagEquivocationsSlashed > 0 && i === 7;
         this.push(
           x0,
           0.74,
@@ -169,7 +169,7 @@ export class OverlayBatchBuilder {
           1.0,
         );
       }
-      const fragRatio = Math.min(1.0, frame.tlsfFragBps / 10_000);
+      const fragRatio = Math.min(1.0, frame.rematSlabsUsed / 64);
       this.push(-0.94, 0.67, -0.28, 0.695, 0.902, 0.6235, 0.0, 0.95, bR, bG, bB, 1.0, fragRatio, 2, 1, 1);
       return;
     }

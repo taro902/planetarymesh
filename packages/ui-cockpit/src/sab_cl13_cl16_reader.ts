@@ -92,6 +92,7 @@ export interface Cl13ToCl16Snapshot {
 
 export class SabCl13Cl16Reader {
     private readonly sabI32: Int32Array;
+    private readonly atomic: boolean;
     private readonly state: Cl13ToCl16Snapshot;
 
     public constructor(sab: SharedArrayBuffer | ArrayBuffer) {
@@ -99,6 +100,7 @@ export class SabCl13Cl16Reader {
             throw new RangeError("SAB buffer too small for CL13-CL16 telemetry");
         }
         this.sabI32 = new Int32Array(sab);
+        this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
         this.state = {
             cl13: {
                 valid: false,
@@ -171,6 +173,14 @@ export class SabCl13Cl16Reader {
         };
     }
 
+    private loadI32(idx: number): number {
+        return this.atomic ? Atomics.load(this.sabI32, idx) : this.sabI32[idx];
+    }
+
+    private loadU32(idx: number): number {
+        return this.loadI32(idx) >>> 0;
+    }
+
     public pollZeroAlloc(): Cl13ToCl16Snapshot {
         this.readCl13();
         this.readCl14();
@@ -182,80 +192,80 @@ export class SabCl13Cl16Reader {
     private readCl13(): void {
         const b = CL13_WORD_OFFSET;
         const c = this.state.cl13;
-        c.magic = Atomics.load(this.sabI32, b) >>> 0;
-        c.version = Atomics.load(this.sabI32, b + 1) >>> 0;
+        c.magic = this.loadU32(b);
+        c.version = this.loadU32(b + 1);
         c.valid = c.magic === CL13_MAGIC && c.version === CL_VERSION_1;
-        c.numParties = Atomics.load(this.sabI32, b + 2) >>> 0;
-        c.dishonestThreshold = Atomics.load(this.sabI32, b + 3) >>> 0;
-        c.pcgBlocks = Atomics.load(this.sabI32, b + 4) >>> 0;
-        c.ggmDepth = Atomics.load(this.sabI32, b + 5) >>> 0;
-        c.seedChunksRx = Atomics.load(this.sabI32, b + 6) >>> 0;
-        c.oleCorrelationsReady = Atomics.load(this.sabI32, b + 7) >>> 0;
-        c.triplesConsumed = Atomics.load(this.sabI32, b + 8) >>> 0;
-        c.macChecksPassed = Atomics.load(this.sabI32, b + 9) >>> 0;
-        c.abortsTriggered = Atomics.load(this.sabI32, b + 10) >>> 0;
-        c.culpritParty = Atomics.load(this.sabI32, b + 11);
-        c.deltaZeroized = Atomics.load(this.sabI32, b + 12) !== 0;
-        c.prangeIsdBits = Atomics.load(this.sabI32, b + 13) >>> 0;
-        c.seedBytes = Atomics.load(this.sabI32, b + 14) >>> 0;
-        c.expandedBytes = Atomics.load(this.sabI32, b + 15) >>> 0;
+        c.numParties = this.loadU32(b + 2);
+        c.dishonestThreshold = this.loadU32(b + 3);
+        c.pcgBlocks = this.loadU32(b + 4);
+        c.ggmDepth = this.loadU32(b + 5);
+        c.seedChunksRx = this.loadU32(b + 6);
+        c.oleCorrelationsReady = this.loadU32(b + 7);
+        c.triplesConsumed = this.loadU32(b + 8);
+        c.macChecksPassed = this.loadU32(b + 9);
+        c.abortsTriggered = this.loadU32(b + 10);
+        c.culpritParty = this.loadI32(b + 11);
+        c.deltaZeroized = this.loadI32(b + 12) !== 0;
+        c.prangeIsdBits = this.loadU32(b + 13);
+        c.seedBytes = this.loadU32(b + 14);
+        c.expandedBytes = this.loadU32(b + 15);
     }
 
     private readCl14(): void {
         const b = CL14_WORD_OFFSET;
         const c = this.state.cl14;
-        c.magic = Atomics.load(this.sabI32, b) >>> 0;
-        c.version = Atomics.load(this.sabI32, b + 1) >>> 0;
+        c.magic = this.loadU32(b);
+        c.version = this.loadU32(b + 1);
         c.valid = c.magic === CL14_MAGIC && c.version === CL_VERSION_1;
-        c.nu = Atomics.load(this.sabI32, b + 2) >>> 0;
-        c.kAry = Atomics.load(this.sabI32, b + 3) >>> 0;
-        c.degCcs = Atomics.load(this.sabI32, b + 4) >>> 0;
-        c.powBits = Atomics.load(this.sabI32, b + 5) >>> 0;
-        c.dagDepth = Atomics.load(this.sabI32, b + 6) >>> 0;
-        c.coveredLeavesLo = Atomics.load(this.sabI32, b + 7) >>> 0;
-        c.proofBytes = Atomics.load(this.sabI32, b + 8) >>> 0;
-        c.dedupMerkleHashes = Atomics.load(this.sabI32, b + 9) >>> 0;
-        c.whirRounds = Atomics.load(this.sabI32, b + 10) >>> 0;
-        c.foldsVerified = Atomics.load(this.sabI32, b + 11) >>> 0;
-        c.tamperRejects = Atomics.load(this.sabI32, b + 12) >>> 0;
-        c.chunksRx = Atomics.load(this.sabI32, b + 13) >>> 0;
+        c.nu = this.loadU32(b + 2);
+        c.kAry = this.loadU32(b + 3);
+        c.degCcs = this.loadU32(b + 4);
+        c.powBits = this.loadU32(b + 5);
+        c.dagDepth = this.loadU32(b + 6);
+        c.coveredLeavesLo = this.loadU32(b + 7);
+        c.proofBytes = this.loadU32(b + 8);
+        c.dedupMerkleHashes = this.loadU32(b + 9);
+        c.whirRounds = this.loadU32(b + 10);
+        c.foldsVerified = this.loadU32(b + 11);
+        c.tamperRejects = this.loadU32(b + 12);
+        c.chunksRx = this.loadU32(b + 13);
     }
 
     private readCl15(): void {
         const b = CL15_WORD_OFFSET;
         const c = this.state.cl15;
-        c.magic = Atomics.load(this.sabI32, b) >>> 0;
-        c.version = Atomics.load(this.sabI32, b + 1) >>> 0;
+        c.magic = this.loadU32(b);
+        c.version = this.loadU32(b + 1);
         c.valid = c.magic === CL15_MAGIC && c.version === CL_VERSION_1;
-        c.tritsPerByte = Atomics.load(this.sabI32, b + 2) >>> 0;
-        c.lut4Entries = Atomics.load(this.sabI32, b + 3) >>> 0;
-        c.kvBlockTokens = Atomics.load(this.sabI32, b + 4) >>> 0;
-        c.totalKvBlocks = Atomics.load(this.sabI32, b + 5) >>> 0;
-        c.allocatedKvBlocks = Atomics.load(this.sabI32, b + 6) >>> 0;
-        c.activeSequences = Atomics.load(this.sabI32, b + 7) >>> 0;
-        c.weightReductionX100 = Atomics.load(this.sabI32, b + 8) >>> 0;
-        c.kvReductionX100 = Atomics.load(this.sabI32, b + 9) >>> 0;
-        c.subgroupsEnabled = Atomics.load(this.sabI32, b + 10) !== 0;
-        c.activeBarriers = Atomics.load(this.sabI32, b + 11) >>> 0;
-        c.activeShmemElems = Atomics.load(this.sabI32, b + 12) >>> 0;
-        c.aliasingChecksPassed = Atomics.load(this.sabI32, b + 13) >>> 0;
+        c.tritsPerByte = this.loadU32(b + 2);
+        c.lut4Entries = this.loadU32(b + 3);
+        c.kvBlockTokens = this.loadU32(b + 4);
+        c.totalKvBlocks = this.loadU32(b + 5);
+        c.allocatedKvBlocks = this.loadU32(b + 6);
+        c.activeSequences = this.loadU32(b + 7);
+        c.weightReductionX100 = this.loadU32(b + 8);
+        c.kvReductionX100 = this.loadU32(b + 9);
+        c.subgroupsEnabled = this.loadI32(b + 10) !== 0;
+        c.activeBarriers = this.loadU32(b + 11);
+        c.activeShmemElems = this.loadU32(b + 12);
+        c.aliasingChecksPassed = this.loadU32(b + 13);
     }
 
     private readCl16(): void {
         const b = CL16_WORD_OFFSET;
         const c = this.state.cl16;
-        c.magic = Atomics.load(this.sabI32, b) >>> 0;
-        c.version = Atomics.load(this.sabI32, b + 1) >>> 0;
+        c.magic = this.loadU32(b);
+        c.version = this.loadU32(b + 1);
         c.valid = c.magic === CL16_MAGIC && c.version === CL_VERSION_1;
-        c.mlkemHandshakesOk = Atomics.load(this.sabI32, b + 2) >>> 0;
-        c.ratchetEpochs = Atomics.load(this.sabI32, b + 3) >>> 0;
-        c.sphinxHops = Atomics.load(this.sabI32, b + 4) >>> 0;
-        c.sphinxPacketsPeeled = Atomics.load(this.sabI32, b + 5) >>> 0;
-        c.sphinxMacRejects = Atomics.load(this.sabI32, b + 6) >>> 0;
-        c.fecK = Atomics.load(this.sabI32, b + 7) >>> 0;
-        c.fecN = Atomics.load(this.sabI32, b + 8) >>> 0;
-        c.fecBurstRecoveries = Atomics.load(this.sabI32, b + 9) >>> 0;
-        c.wifiPathRx = Atomics.load(this.sabI32, b + 10) >>> 0;
-        c.cellular5gPathRx = Atomics.load(this.sabI32, b + 11) >>> 0;
+        c.mlkemHandshakesOk = this.loadU32(b + 2);
+        c.ratchetEpochs = this.loadU32(b + 3);
+        c.sphinxHops = this.loadU32(b + 4);
+        c.sphinxPacketsPeeled = this.loadU32(b + 5);
+        c.sphinxMacRejects = this.loadU32(b + 6);
+        c.fecK = this.loadU32(b + 7);
+        c.fecN = this.loadU32(b + 8);
+        c.fecBurstRecoveries = this.loadU32(b + 9);
+        c.wifiPathRx = this.loadU32(b + 10);
+        c.cellular5gPathRx = this.loadU32(b + 11);
     }
 }

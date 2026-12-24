@@ -68,6 +68,7 @@ export function createReusableFlightEvent(): FlightRecorderEvent {
 
 export class FlightRecorderScrubber {
     private readonly sabI32: Int32Array;
+    private readonly atomic: boolean;
     private readonly baseWord: number;
     private readonly scratchEvent: FlightRecorderEvent;
     private paused: boolean;
@@ -80,11 +81,50 @@ export class FlightRecorderScrubber {
             throw new RangeError("SAB smaller than Flight Recorder region");
         }
         this.sabI32 = new Int32Array(sab);
+        this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
         this.baseWord = FLIGHT_RECORDER_BYTE_OFFSET >> 2;
         this.scratchEvent = createReusableFlightEvent();
         this.paused = false;
         this.cursorSlot = 0;
         this.latestWriteSlot = 0;
+    }
+
+    private loadI32(idx: number): number {
+        return this.atomic ? Atomics.load(this.sabI32, idx) : this.sabI32[idx];
+    }
+
+    private loadU32(idx: number): number {
+        return this.loadI32(idx) >>> 0;
+    }
+
+    private storeI32(idx: number, val: number): void {
+        if (this.atomic) {
+            Atomics.store(this.sabI32, idx, val | 0);
+        } else {
+            this.sabI32[idx] = val | 0;
+        }
+    }
+
+    public writeSlot(slot: number, ev: Omit<FlightRecorderEvent, "slotIndex">): number {
+        const wrapped = this.wrapSlot(slot);
+        const w = this.baseWord + wrapped * FLIGHT_RECORDER_EVENT_WORDS;
+        this.storeI32(w + 1, ev.timestampUsLo);
+        this.storeI32(w + 2, ev.timestampUsHi);
+        this.storeI32(w + 3, ev.subsystem);
+        this.storeI32(w + 4, ev.severity);
+        this.storeI32(w + 5, ev.epoch);
+        this.storeI32(w + 6, ev.nodeId);
+        this.storeI32(w + 7, ev.errorCode);
+        this.storeI32(w + 8, ev.metricA);
+        this.storeI32(w + 9, ev.metricB);
+        this.storeI32(w + 10, ev.gpuUs);
+        this.storeI32(w + 11, ev.agentCount);
+        this.storeI32(w + 12, ev.digest0);
+        this.storeI32(w + 13, ev.digest1);
+        this.storeI32(w + 14, ev.digest2);
+        this.storeI32(w + 15, ev.digest3);
+        this.storeI32(w, ev.frameSeq);
+        return wrapped;
     }
 
     public isPaused(): boolean {
@@ -144,22 +184,22 @@ export class FlightRecorderScrubber {
         const wrapped = this.wrapSlot(slot);
         const w = this.baseWord + wrapped * FLIGHT_RECORDER_EVENT_WORDS;
         dst.slotIndex = wrapped;
-        dst.frameSeq = Atomics.load(this.sabI32, w) >>> 0;
-        dst.timestampUsLo = Atomics.load(this.sabI32, w + 1) >>> 0;
-        dst.timestampUsHi = Atomics.load(this.sabI32, w + 2) >>> 0;
-        dst.subsystem = Atomics.load(this.sabI32, w + 3) >>> 0;
-        dst.severity = Atomics.load(this.sabI32, w + 4) >>> 0;
-        dst.epoch = Atomics.load(this.sabI32, w + 5) >>> 0;
-        dst.nodeId = Atomics.load(this.sabI32, w + 6) >>> 0;
-        dst.errorCode = Atomics.load(this.sabI32, w + 7) >>> 0;
-        dst.metricA = Atomics.load(this.sabI32, w + 8);
-        dst.metricB = Atomics.load(this.sabI32, w + 9);
-        dst.gpuUs = Atomics.load(this.sabI32, w + 10) >>> 0;
-        dst.agentCount = Atomics.load(this.sabI32, w + 11) >>> 0;
-        dst.digest0 = Atomics.load(this.sabI32, w + 12) >>> 0;
-        dst.digest1 = Atomics.load(this.sabI32, w + 13) >>> 0;
-        dst.digest2 = Atomics.load(this.sabI32, w + 14) >>> 0;
-        dst.digest3 = Atomics.load(this.sabI32, w + 15) >>> 0;
+        dst.frameSeq = this.loadU32(w);
+        dst.timestampUsLo = this.loadU32(w + 1);
+        dst.timestampUsHi = this.loadU32(w + 2);
+        dst.subsystem = this.loadU32(w + 3);
+        dst.severity = this.loadU32(w + 4);
+        dst.epoch = this.loadU32(w + 5);
+        dst.nodeId = this.loadU32(w + 6);
+        dst.errorCode = this.loadU32(w + 7);
+        dst.metricA = this.loadI32(w + 8);
+        dst.metricB = this.loadI32(w + 9);
+        dst.gpuUs = this.loadU32(w + 10);
+        dst.agentCount = this.loadU32(w + 11);
+        dst.digest0 = this.loadU32(w + 12);
+        dst.digest1 = this.loadU32(w + 13);
+        dst.digest2 = this.loadU32(w + 14);
+        dst.digest3 = this.loadU32(w + 15);
         return dst;
     }
 

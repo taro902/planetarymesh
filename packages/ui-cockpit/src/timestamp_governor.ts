@@ -32,15 +32,19 @@ export interface GovernorSnapshot {
     readonly within300UsBudget: boolean;
     readonly throttleEvents: number;
     readonly readbackFramesCompleted: number;
+    readonly hardwareReadbacksCompleted: number;
+    readonly budgetCapUs: number;
+    readonly maxAgentCap: number;
     readonly passes: PassTimingMicros;
 }
 
-export function clampAgentCount(value: number): number {
+export function clampAgentCount(value: number, maxCap = MAX_AGENT_COUNT): number {
+    const ceiling = Math.max(MIN_AGENT_COUNT, Math.min(MAX_AGENT_COUNT, maxCap));
     if (value < MIN_AGENT_COUNT) {
         return MIN_AGENT_COUNT;
     }
-    if (value > MAX_AGENT_COUNT) {
-        return MAX_AGENT_COUNT;
+    if (value > ceiling) {
+        return ceiling;
     }
     return value;
 }
@@ -49,28 +53,33 @@ export function computeNextAgentCount(
     currentAgents: number,
     totalGpuUs: number,
     integralTerm: number,
+    budgetCapUs = TARGET_BUDGET_US,
+    maxCap = MAX_AGENT_COUNT,
 ): { readonly nextAgents: number; readonly nextIntegral: number; readonly throttled: boolean } {
-    if (totalGpuUs > GOVERNOR_TRIGGER_US) {
-        const scaled = Math.floor((currentAgents * GOVERNOR_SETPOINT_US) / totalGpuUs);
-        const clamped = clampAgentCount(scaled);
+    const triggerUs = Math.max(80, Math.round((budgetCapUs * GOVERNOR_TRIGGER_US) / TARGET_BUDGET_US));
+    const setpointUs = Math.max(70, Math.round((budgetCapUs * GOVERNOR_SETPOINT_US) / TARGET_BUDGET_US));
+    const recoveryUs = Math.max(60, Math.round((budgetCapUs * GOVERNOR_RECOVERY_US) / TARGET_BUDGET_US));
+    const ceiling = Math.max(MIN_AGENT_COUNT, Math.min(MAX_AGENT_COUNT, maxCap));
+    if (totalGpuUs > triggerUs) {
+        const scaled = Math.floor((currentAgents * setpointUs) / totalGpuUs);
         return {
-            nextAgents: clamped,
+            nextAgents: clampAgentCount(scaled, ceiling),
             nextIntegral: 0,
             throttled: true,
         };
     }
-    if (totalGpuUs > 0 && totalGpuUs < GOVERNOR_RECOVERY_US && currentAgents < MAX_AGENT_COUNT) {
-        const errorUs = GOVERNOR_SETPOINT_US - totalGpuUs;
+    if (totalGpuUs > 0 && totalGpuUs < recoveryUs && currentAgents < ceiling) {
+        const errorUs = setpointUs - totalGpuUs;
         const nextIntegral = Math.min(integralTerm + errorUs, 4096);
         const step = Math.max(64, Math.floor(nextIntegral / 8));
         return {
-            nextAgents: clampAgentCount(currentAgents + step),
+            nextAgents: clampAgentCount(currentAgents + step, ceiling),
             nextIntegral,
             throttled: false,
         };
     }
     return {
-        nextAgents: clampAgentCount(currentAgents),
+        nextAgents: clampAgentCount(currentAgents, ceiling),
         nextIntegral: integralTerm,
         throttled: false,
     };
@@ -86,17 +95,23 @@ export class TimestampGovernor {
     private readonly hardwareEnabled: boolean;
     private frameIndex: number;
     private agentCount: number;
+    private maxAgentCap: number;
+    private budgetCapUs: number;
     private integralUs: number;
     private totalGpuUs: number;
     private throttleEvents: number;
     private readbackFramesCompleted: number;
+    private hardwareReadbacksCompleted: number;
 
     public constructor(device: GpuDeviceLike | null, initialAgents = MAX_AGENT_COUNT) {
-        this.agentCount = clampAgentCount(initialAgents);
+        this.maxAgentCap = MAX_AGENT_COUNT;
+        this.budgetCapUs = TARGET_BUDGET_US;
+        this.agentCount = clampAgentCount(initialAgents, this.maxAgentCap);
         this.integralUs = 0;
         this.totalGpuUs = 0;
         this.throttleEvents = 0;
         this.readbackFramesCompleted = 0;
+        this.hardwareReadbacksCompleted = 0;
         this.frameIndex = 0;
         this.passUs = [18, 34, 68, 74, 58, 48];
         this.slotBusy = [false, false, false];
@@ -135,6 +150,12 @@ export class TimestampGovernor {
             this.readbackRing = [null, null, null];
             this.hardwareEnabled = false;
         }
+    }
+
+    public setLimits(budgetCapUs: number, maxAgentCap: number): void {
+        this.budgetCapUs = Math.max(100, Math.min(TARGET_BUDGET_US, Math.round(budgetCapUs)));
+        this.maxAgentCap = clampAgentCount(Math.round(maxAgentCap), MAX_AGENT_COUNT);
+        this.agentCount = clampAgentCount(this.agentCount, this.maxAgentCap);
     }
 
     public isHardwareEnabled(): boolean {
@@ -233,6 +254,7 @@ export class TimestampGovernor {
             this.passUs[p] = us;
             sumUs += us;
         }
+        this.hardwareReadbacksCompleted += 1;
         return this.applyControlStep(sumUs);
     }
 
@@ -250,7 +272,13 @@ export class TimestampGovernor {
     private applyControlStep(sumUs: number): GovernorSnapshot {
         this.totalGpuUs = sumUs;
         this.readbackFramesCompleted += 1;
-        const next = computeNextAgentCount(this.agentCount, sumUs, this.integralUs);
+        const next = computeNextAgentCount(
+            this.agentCount,
+            sumUs,
+            this.integralUs,
+            this.budgetCapUs,
+            this.maxAgentCap,
+        );
         this.agentCount = next.nextAgents;
         this.integralUs = next.nextIntegral;
         if (next.throttled) {
@@ -262,13 +290,16 @@ export class TimestampGovernor {
     public snapshot(): GovernorSnapshot {
         const pctX10000 = Math.round((this.totalGpuUs / 16666.6667) * 1000000);
         return {
-            hardwareTimestampsActive: this.hardwareEnabled,
+            hardwareTimestampsActive: this.hardwareEnabled && this.hardwareReadbacksCompleted > 0,
             agentCount: this.agentCount,
             totalGpuUs: this.totalGpuUs,
             frameBudgetPctX10000: pctX10000,
-            within300UsBudget: this.totalGpuUs <= TARGET_BUDGET_US,
+            within300UsBudget: this.totalGpuUs <= this.budgetCapUs,
             throttleEvents: this.throttleEvents,
             readbackFramesCompleted: this.readbackFramesCompleted,
+            hardwareReadbacksCompleted: this.hardwareReadbacksCompleted,
+            budgetCapUs: this.budgetCapUs,
+            maxAgentCap: this.maxAgentCap,
             passes: {
                 pass1Us: this.passUs[0] ?? 0,
                 pass2Us: this.passUs[1] ?? 0,

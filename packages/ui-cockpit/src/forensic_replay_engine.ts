@@ -44,6 +44,7 @@ export interface AnomalyDelta {
 
 export class ForensicReplayEngine {
     private readonly sabI32: Int32Array;
+    private readonly atomic: boolean;
     private readonly baseWord: number;
     private readonly scratchEvent: FlightRecorderEvent;
 
@@ -52,8 +53,17 @@ export class ForensicReplayEngine {
             throw new RangeError("SAB smaller than Flight Recorder region");
         }
         this.sabI32 = new Int32Array(sab);
+        this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
         this.baseWord = FLIGHT_RECORDER_BYTE_OFFSET >> 2;
         this.scratchEvent = createReusableFlightEvent();
+    }
+
+    private loadI32(idx: number): number {
+        return this.atomic ? Atomics.load(this.sabI32, idx) : this.sabI32[idx];
+    }
+
+    private loadU32(idx: number): number {
+        return this.loadI32(idx) >>> 0;
     }
 
     public unwrapRingCursor(writeHeadSlot: number, wrapCount: number): UnwrappedRingWindow {
@@ -79,7 +89,7 @@ export class ForensicReplayEngine {
         }
         for (let slot = 0; slot < FLIGHT_RECORDER_CAPACITY; slot += 1) {
             const w = this.baseWord + slot * FLIGHT_RECORDER_EVENT_WORDS;
-            const seq = Atomics.load(this.sabI32, w) >>> 0;
+            const seq = this.loadU32(w);
             if (seq === target) {
                 return this.readSlotInto(slot, createReusableFlightEvent());
             }
@@ -188,22 +198,22 @@ export class ForensicReplayEngine {
         const wrapped = this.wrapSlot(slot);
         const w = this.baseWord + wrapped * FLIGHT_RECORDER_EVENT_WORDS;
         dst.slotIndex = wrapped;
-        dst.frameSeq = Atomics.load(this.sabI32, w) >>> 0;
-        dst.timestampUsLo = Atomics.load(this.sabI32, w + 1) >>> 0;
-        dst.timestampUsHi = Atomics.load(this.sabI32, w + 2) >>> 0;
-        dst.subsystem = Atomics.load(this.sabI32, w + 3) >>> 0;
-        dst.severity = Atomics.load(this.sabI32, w + 4) >>> 0;
-        dst.epoch = Atomics.load(this.sabI32, w + 5) >>> 0;
-        dst.nodeId = Atomics.load(this.sabI32, w + 6) >>> 0;
-        dst.errorCode = Atomics.load(this.sabI32, w + 7) >>> 0;
-        dst.metricA = Atomics.load(this.sabI32, w + 8);
-        dst.metricB = Atomics.load(this.sabI32, w + 9);
-        dst.gpuUs = Atomics.load(this.sabI32, w + 10) >>> 0;
-        dst.agentCount = Atomics.load(this.sabI32, w + 11) >>> 0;
-        dst.digest0 = Atomics.load(this.sabI32, w + 12) >>> 0;
-        dst.digest1 = Atomics.load(this.sabI32, w + 13) >>> 0;
-        dst.digest2 = Atomics.load(this.sabI32, w + 14) >>> 0;
-        dst.digest3 = Atomics.load(this.sabI32, w + 15) >>> 0;
+        dst.frameSeq = this.loadU32(w);
+        dst.timestampUsLo = this.loadU32(w + 1);
+        dst.timestampUsHi = this.loadU32(w + 2);
+        dst.subsystem = this.loadU32(w + 3);
+        dst.severity = this.loadU32(w + 4);
+        dst.epoch = this.loadU32(w + 5);
+        dst.nodeId = this.loadU32(w + 6);
+        dst.errorCode = this.loadU32(w + 7);
+        dst.metricA = this.loadI32(w + 8);
+        dst.metricB = this.loadI32(w + 9);
+        dst.gpuUs = this.loadU32(w + 10);
+        dst.agentCount = this.loadU32(w + 11);
+        dst.digest0 = this.loadU32(w + 12);
+        dst.digest1 = this.loadU32(w + 13);
+        dst.digest2 = this.loadU32(w + 14);
+        dst.digest3 = this.loadU32(w + 15);
         return dst;
     }
 

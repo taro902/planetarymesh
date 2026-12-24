@@ -10,7 +10,11 @@
   },
   "scripts": {
     "typecheck": "pnpm --filter @planetarymesh/browser-shim run typecheck",
+    "typecheck:ui": "pnpm --filter @planetarymesh/ui-cockpit run typecheck",
+    "typecheck:all": "pnpm --filter @planetarymesh/browser-shim run typecheck && pnpm --filter @planetarymesh/ui-cockpit run typecheck",
     "build:shim": "pnpm --filter @planetarymesh/browser-shim run build",
+    "build:ui": "pnpm --filter @planetarymesh/ui-cockpit run build",
+    "build": "pnpm -r build",
     "verify:budget": "bash scripts/verify_brotli_budget_362kib.sh",
     "test:browser": "playwright test --config sim-chaos-fmea/browser-matrix/playwright.config.ts",
     "bench:webgpu": "vitest run bench/rns_crt_vs_ozaki_webgpu.bench.ts bench/viz_65536_nodes_300us_gpu_trace.ts",

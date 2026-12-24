@@ -1,36 +1,37 @@
-import { LeaderWebLockElection, type LeaseElectionState } from "./leader_weblock_election";
-import { ObserverReadonlyChannel, type ObserverTelemetrySnapshot } from "./observer_readonly_channel";
+import { LeaderWebLockElection, type LeaseElectionState } from "./leader_weblock_election.js";
+import { ObserverReadonlyChannel, type ObserverTelemetrySnapshot } from "./observer_readonly_channel.js";
 import {
   bootstrapSabMemory,
   type SabBootstrapHandle,
   validateSabControlWords,
-} from "./sab_bootstrap_fallback";
-import { VisibilityWakeLockBridge } from "./visibility_wakelock_bridge";
+} from "./sab_bootstrap_fallback.js";
+import { VisibilityWakeLockBridge } from "./visibility_wakelock_bridge.js";
 import {
   generateNonExtractableIdentity,
   type NonExtractableIdentity,
-} from "./webcrypto_non_extractable";
+} from "./webcrypto_non_extractable.js";
 import {
   type BootstrapClientConfig,
   WebTransportBootstrapClient,
-} from "./webtransport_bootstrap_client";
-import { type WorkerBootstrapUrls, WorkerPoolSpawner } from "./worker_pool_spawner";
+} from "./webtransport_bootstrap_client.js";
+import { type WorkerBootstrapUrls, WorkerPoolSpawner } from "./worker_pool_spawner.js";
 
-export * from "./leader_weblock_election";
-export * from "./observer_readonly_channel";
-export * from "./offscreen_canvas_render_loop";
-export * from "./opfs_sync_handle_bridge";
-export * from "./sab_bootstrap_fallback";
-export * from "./visibility_wakelock_bridge";
-export * from "./webcrypto_non_extractable";
-export * from "./webgpu_adaptive_context";
-export * from "./webgpu_device_bridge";
-export * from "./webrtc_unreliable_channel";
-export * from "./webtransport_bootstrap_client";
-export * from "./worker_pool_spawner";
-export * from "./migration_0rtt_transport_bridge";
-export * from "./sab_ext_telemetry_reader";
-export * from "./wgsl_jit_pipeline_cache";
+export * from "./leader_weblock_election.js";
+export * from "./observer_readonly_channel.js";
+export * from "./offscreen_canvas_render_loop.js";
+export * from "./opfs_sync_handle_bridge.js";
+export * from "./sab_bootstrap_fallback.js";
+export * from "./visibility_wakelock_bridge.js";
+export * from "./wasm_shared_loader.js";
+export * from "./webcrypto_non_extractable.js";
+export * from "./webgpu_adaptive_context.js";
+export * from "./webgpu_device_bridge.js";
+export * from "./webrtc_unreliable_channel.js";
+export * from "./webtransport_bootstrap_client.js";
+export * from "./worker_pool_spawner.js";
+export * from "./migration_0rtt_transport_bridge.js";
+export * from "./sab_ext_telemetry_reader.js";
+export * from "./wgsl_jit_pipeline_cache.js";
 
 export interface PlanetaryMeshBootConfig {
   readonly workers: WorkerBootstrapUrls;

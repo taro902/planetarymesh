@@ -34,12 +34,37 @@ function hashFnvWord(hash: number, word: number): number {
     return Math.imul(h, FNV_PRIME) >>> 0;
 }
 
-export function fnv1a32Words(sabI32: Int32Array, base: number, count: number): number {
+export function fnv1a32Words(sabI32: Int32Array, base: number, count: number, atomic = false): number {
     let hash = FNV_OFFSET_BASIS;
     for (let i = 0; i < count; i += 1) {
-        hash = hashFnvWord(hash, Atomics.load(sabI32, base + i) >>> 0);
+        const w = atomic ? Atomics.load(sabI32, base + i) : sabI32[base + i];
+        hash = hashFnvWord(hash, w >>> 0);
     }
     return hash >>> 0;
+}
+
+export function writeCl17To24LineWithChecksum(
+    sabI32: Int32Array,
+    wordOffset: number,
+    magic: number,
+    payload: readonly number[],
+    atomic: boolean,
+): number {
+    const store = (idx: number, val: number): void => {
+        if (atomic) {
+            Atomics.store(sabI32, idx, val | 0);
+        } else {
+            sabI32[idx] = val | 0;
+        }
+    };
+    store(wordOffset, magic);
+    store(wordOffset + 1, CL17_CL24_VERSION);
+    for (let i = 0; i < 20; i += 1) {
+        store(wordOffset + 2 + i, payload[i] ?? 0);
+    }
+    const csum = fnv1a32Words(sabI32, wordOffset, CL_CHECKSUM_WORD, atomic);
+    store(wordOffset + CL_CHECKSUM_WORD, csum);
+    return csum;
 }
 
 export interface ClHeaderTelemetry {
@@ -246,6 +271,7 @@ export interface Cl17ToCl24Snapshot {
 
 export class SabCl17Cl24Reader {
     private readonly sabI32: Int32Array;
+    private readonly atomic: boolean;
     private readonly scratch: Uint32Array;
     private readonly state: Cl17ToCl24Snapshot;
 
@@ -254,6 +280,7 @@ export class SabCl17Cl24Reader {
             throw new RangeError("SAB buffer too small for CL17-CL24 telemetry");
         }
         this.sabI32 = new Int32Array(sab);
+        this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
         this.scratch = new Uint32Array(CL_CHECKSUM_WORD);
         this.state = {
             cl17: {
@@ -482,11 +509,15 @@ export class SabCl17Cl24Reader {
     private loadHeader(base: number, expectedMagic: number, dst: ClHeaderTelemetry): void {
         let hash = FNV_OFFSET_BASIS;
         for (let i = 0; i < CL_CHECKSUM_WORD; i += 1) {
-            const w = Atomics.load(this.sabI32, base + i) >>> 0;
+            const raw = this.atomic ? Atomics.load(this.sabI32, base + i) : this.sabI32[base + i];
+            const w = raw >>> 0;
             this.scratch[i] = w;
             hash = hashFnvWord(hash, w);
         }
-        const stored = Atomics.load(this.sabI32, base + CL_CHECKSUM_WORD) >>> 0;
+        const storedRaw = this.atomic
+            ? Atomics.load(this.sabI32, base + CL_CHECKSUM_WORD)
+            : this.sabI32[base + CL_CHECKSUM_WORD];
+        const stored = storedRaw >>> 0;
         const magic = this.scratch[0];
         const version = this.scratch[1];
         const checksumOk = stored === (hash >>> 0);

@@ -1,4 +1,4 @@
-import { WIRE_MAX_PACKET_BYTES } from "./webrtc_unreliable_channel";
+import { WIRE_MAX_PACKET_BYTES } from "./webrtc_unreliable_channel.js";
 
 interface WebTransportDatagramDuplex {
   readonly readable: ReadableStream<Uint8Array>;

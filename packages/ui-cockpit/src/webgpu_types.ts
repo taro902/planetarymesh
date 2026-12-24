@@ -1,4 +1,17 @@
 export type CockpitLanguage = "id" | "en" | "zh" | "ja" | "es" | "de";
+export type CockpitTheme = "light" | "dark";
+
+export interface WasmProbeReport {
+    readonly loaded: boolean;
+    readonly sharedMemory: boolean;
+    readonly abiVersion: number;
+    readonly sabTotalBytes: number;
+    readonly exportFunctionCount: number;
+    readonly kvHandoffOk: boolean;
+    readonly titForTatBps: number;
+    readonly dpfTargetEval: number;
+    readonly note: string;
+}
 
 export interface GpuFeatureSetLike {
     has(feature: string): boolean;
@@ -49,6 +62,8 @@ export interface GpuRenderPassDescriptorLike {
 }
 
 export interface GpuRenderPassEncoderLike {
+    setPipeline?(pipeline: unknown): void;
+    setBindGroup?(index: number, bindGroup: unknown): void;
     draw(
         vertexCount: number,
         instanceCount?: number,
@@ -83,12 +98,34 @@ export interface GpuCommandEncoderLike {
 
 export interface GpuQueueLike {
     submit(commandBuffers: readonly GpuCommandBufferLike[]): void;
+    writeBuffer?(
+        buffer: GpuBufferLike,
+        bufferOffset: number,
+        data: BufferSource,
+    ): void;
+}
+
+export interface GpuShaderCompilationMessageLike {
+    readonly type: string;
+    readonly message: string;
+}
+
+export interface GpuShaderModuleLike {
+    getCompilationInfo?(): Promise<{ readonly messages: readonly GpuShaderCompilationMessageLike[] }>;
 }
 
 export interface GpuDeviceLike {
     readonly features?: GpuFeatureSetLike;
     readonly queue: GpuQueueLike;
+    readonly lost?: Promise<{ readonly reason: string; readonly message: string }>;
+    addEventListener?(type: string, listener: (ev: Event) => void): void;
     createBuffer(descriptor: { readonly size: number; readonly usage: number }): GpuBufferLike;
+    createShaderModule?(descriptor: { readonly code: string; readonly label?: string }): GpuShaderModuleLike;
+    createBindGroupLayout?(descriptor: unknown): unknown;
+    createPipelineLayout?(descriptor: unknown): unknown;
+    createRenderPipeline?(descriptor: unknown): unknown;
+    createComputePipeline?(descriptor: unknown): unknown;
+    createBindGroup?(descriptor: unknown): unknown;
     createQuerySet?(descriptor: {
         readonly type: "timestamp" | "occlusion";
         readonly count: number;
@@ -131,5 +168,10 @@ export interface CockpitMountOptions {
     readonly container: HTMLElement;
     readonly sab: SharedArrayBuffer | ArrayBuffer;
     readonly language?: CockpitLanguage;
+    readonly theme?: CockpitTheme;
     readonly headless?: boolean;
+    readonly shaderBaseUrl?: string;
+    readonly seedDemoTelemetry?: boolean;
+    readonly wasmReport?: WasmProbeReport;
+    readonly onProbeWasm?: () => Promise<WasmProbeReport>;
 }

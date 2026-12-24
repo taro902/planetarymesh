@@ -3,8 +3,8 @@ import {
   CTRL_WORD_HIST_READY_SEQ,
   type SabBootstrapHandle,
   waitFreeAcquireReadPlane,
-} from "./sab_bootstrap_fallback";
-import type { AdaptiveSurfaceDimensions, WebGpuAdaptiveContext } from "./webgpu_adaptive_context";
+} from "./sab_bootstrap_fallback.js";
+import type { AdaptiveSurfaceDimensions, WebGpuAdaptiveContext } from "./webgpu_adaptive_context.js";
 
 export const VIZ_FRAME_BUDGET_US = 300;
 export const VIZ_STAGE_BUDGETS_US: readonly number[] = [10, 22, 48, 52, 78, 72, 18];

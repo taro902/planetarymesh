@@ -1,4 +1,4 @@
-import type { GpuDeviceLike } from "./webgpu_device_bridge";
+import type { GpuDeviceLike } from "./webgpu_device_bridge.js";
 
 export const MAX_ADAPTIVE_HEIGHT_PX = 1080;
 export const MAX_ADAPTIVE_DPR = 1.5;

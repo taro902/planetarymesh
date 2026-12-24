@@ -30,61 +30,82 @@ export interface SabExtSnapshot {
 
 export class SabExtTelemetryBridge {
   private readonly view: Int32Array;
+  private readonly atomic: boolean;
 
-  public constructor(sab: SharedArrayBuffer) {
+  public constructor(sab: SharedArrayBuffer | ArrayBuffer) {
     if (sab.byteLength < 5115904) {
       throw new RangeError("SAB shorter than 5115904 bytes");
     }
     this.view = new Int32Array(sab);
+    this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
+  }
+
+  private load(idx: number): number {
+    return (this.atomic ? Atomics.load(this.view, idx) : (this.view[idx] ?? 0)) >>> 0;
+  }
+
+  private store(idx: number, val: number): void {
+    if (this.atomic) {
+      Atomics.store(this.view, idx, val | 0);
+    } else {
+      this.view[idx] = val | 0;
+    }
+  }
+
+  private add(idx: number, delta: number): void {
+    if (this.atomic) {
+      Atomics.add(this.view, idx, delta | 0);
+    } else {
+      this.view[idx] = ((this.view[idx] ?? 0) + (delta | 0)) | 0;
+    }
   }
 
   public initExt(featureMask: number): void {
-    Atomics.store(this.view, SAB_CL5_I32, SAB_EXT_MAGIC | 0);
-    Atomics.store(this.view, SAB_CL5_I32 + 1, featureMask | 0);
-    Atomics.store(this.view, SAB_CL6_I32 + 5, 16);
+    this.store(SAB_CL5_I32, SAB_EXT_MAGIC);
+    this.store(SAB_CL5_I32 + 1, featureMask);
+    this.store(SAB_CL6_I32 + 5, 16);
   }
 
   public isInitialized(): boolean {
-    return (Atomics.load(this.view, SAB_CL5_I32) >>> 0) === SAB_EXT_MAGIC;
+    return this.load(SAB_CL5_I32) === SAB_EXT_MAGIC;
   }
 
   public recordJitStats(cacheKeyLo: number, cacheKeyHi: number, compileUs: number, hit: boolean, tileK: number): void {
-    Atomics.store(this.view, SAB_CL6_I32, cacheKeyLo | 0);
-    Atomics.store(this.view, SAB_CL6_I32 + 1, cacheKeyHi | 0);
-    Atomics.store(this.view, SAB_CL6_I32 + 2, compileUs | 0);
-    Atomics.add(this.view, hit ? SAB_CL6_I32 + 3 : SAB_CL6_I32 + 4, 1);
-    Atomics.store(this.view, SAB_CL6_I32 + 5, tileK | 0);
+    this.store(SAB_CL6_I32, cacheKeyLo);
+    this.store(SAB_CL6_I32 + 1, cacheKeyHi);
+    this.store(SAB_CL6_I32 + 2, compileUs);
+    this.add(hit ? SAB_CL6_I32 + 3 : SAB_CL6_I32 + 4, 1);
+    this.store(SAB_CL6_I32 + 5, tileK);
   }
 
   public recordOliaPath(activePath: number, cwndBytes: number): void {
-    Atomics.store(this.view, SAB_CL8_I32 + 2, activePath | 0);
-    Atomics.store(this.view, SAB_CL8_I32 + 3, cwndBytes | 0);
+    this.store(SAB_CL8_I32 + 2, activePath);
+    this.store(SAB_CL8_I32 + 3, cwndBytes);
   }
 
   public readSnapshot(): SabExtSnapshot {
-    const v = this.view;
     return {
-      extMagic: Atomics.load(v, SAB_CL5_I32) >>> 0,
-      featureMask: Atomics.load(v, SAB_CL5_I32 + 1) >>> 0,
-      zkProofEpoch: Atomics.load(v, SAB_CL5_I32 + 2) >>> 0,
-      zkLastVerdict: Atomics.load(v, SAB_CL5_I32 + 3) >>> 0,
-      zkProofBytes: Atomics.load(v, SAB_CL5_I32 + 4) >>> 0,
-      zkLogupQueries: Atomics.load(v, SAB_CL5_I32 + 5) >>> 0,
-      jitCompileUs: Atomics.load(v, SAB_CL6_I32 + 2) >>> 0,
-      jitCacheHits: Atomics.load(v, SAB_CL6_I32 + 3) >>> 0,
-      jitCacheMisses: Atomics.load(v, SAB_CL6_I32 + 4) >>> 0,
-      jitActiveTileK: Atomics.load(v, SAB_CL6_I32 + 5) >>> 0,
-      dagEpoch: Atomics.load(v, SAB_CL7_I32) >>> 0,
-      dagCommittedWave: Atomics.load(v, SAB_CL7_I32 + 1) >>> 0,
-      dagCommittedVertices: Atomics.load(v, SAB_CL7_I32 + 2) >>> 0,
-      frostQuorumSigners: Atomics.load(v, SAB_CL7_I32 + 3) >>> 0,
-      dagEquivocationsSlashed: Atomics.load(v, SAB_CL7_I32 + 4) >>> 0,
-      specAcceptRateQ824: Atomics.load(v, SAB_CL8_I32) >>> 0,
-      specTokensCommitted: Atomics.load(v, SAB_CL8_I32 + 1) >>> 0,
-      oliaActivePath: Atomics.load(v, SAB_CL8_I32 + 2) >>> 0,
-      oliaCwndBytes: Atomics.load(v, SAB_CL8_I32 + 3) >>> 0,
-      rematSlabsUsed: Atomics.load(v, SAB_CL8_I32 + 4) >>> 0,
-      lrcRepairsLocal: Atomics.load(v, SAB_CL8_I32 + 5) >>> 0,
+      extMagic: this.load(SAB_CL5_I32),
+      featureMask: this.load(SAB_CL5_I32 + 1),
+      zkProofEpoch: this.load(SAB_CL5_I32 + 2),
+      zkLastVerdict: this.load(SAB_CL5_I32 + 3),
+      zkProofBytes: this.load(SAB_CL5_I32 + 4),
+      zkLogupQueries: this.load(SAB_CL5_I32 + 5),
+      jitCompileUs: this.load(SAB_CL6_I32 + 2),
+      jitCacheHits: this.load(SAB_CL6_I32 + 3),
+      jitCacheMisses: this.load(SAB_CL6_I32 + 4),
+      jitActiveTileK: this.load(SAB_CL6_I32 + 5),
+      dagEpoch: this.load(SAB_CL7_I32),
+      dagCommittedWave: this.load(SAB_CL7_I32 + 1),
+      dagCommittedVertices: this.load(SAB_CL7_I32 + 2),
+      frostQuorumSigners: this.load(SAB_CL7_I32 + 3),
+      dagEquivocationsSlashed: this.load(SAB_CL7_I32 + 4),
+      specAcceptRateQ824: this.load(SAB_CL8_I32),
+      specTokensCommitted: this.load(SAB_CL8_I32 + 1),
+      oliaActivePath: this.load(SAB_CL8_I32 + 2),
+      oliaCwndBytes: this.load(SAB_CL8_I32 + 3),
+      rematSlabsUsed: this.load(SAB_CL8_I32 + 4),
+      lrcRepairsLocal: this.load(SAB_CL8_I32 + 5),
     };
   }
 }
