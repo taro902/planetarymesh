@@ -13,6 +13,10 @@ if [[ ! -f "${ROOT_DIR}/packages/ui-cockpit/dist/index.js" ]]; then
   pnpm --dir "${ROOT_DIR}" --filter @planetarymesh/ui-cockpit run build
 fi
 
+if [[ "${PM_AUTOBUILD_WASM:-0}" == "1" ]] && [[ ! -f "${ROOT_DIR}/target/wasm32-unknown-unknown/wasm-release/pm_wasm_entry.wasm" ]]; then
+  pnpm --dir "${ROOT_DIR}" run build:wasm
+fi
+
 exec python3 - "${ROOT_DIR}" "${HOST}" "${PORT}" <<'PY'
 import http.server
 import json
@@ -29,9 +33,9 @@ ui_dir = os.path.realpath(os.path.join(root_dir, "packages", "ui-cockpit"))
 shim_dist = os.path.realpath(os.path.join(root_dir, "packages", "browser-shim", "dist"))
 
 wasm_candidates = [
-    os.path.join(root_dir, "target", "wasm32-unknown-unknown", "release", "pm_wasm_entry.wasm"),
-    os.path.join(root_dir, "dist", "wasm", "planetarymesh_runtime.wasm"),
     os.path.join(root_dir, "target", "wasm32-unknown-unknown", "wasm-release", "pm_wasm_entry.wasm"),
+    os.path.join(root_dir, "dist", "wasm", "planetarymesh_runtime.wasm"),
+    os.path.join(root_dir, "target", "wasm32-unknown-unknown", "release", "pm_wasm_entry.wasm"),
 ]
 
 MIME_OVERRIDES = {

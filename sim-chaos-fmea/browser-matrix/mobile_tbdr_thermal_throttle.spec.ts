@@ -79,9 +79,10 @@ test("mobile TBDR clamps 3x DPR viewport <= 1080p, 0 overflow, >= 44px controls,
   expect(result.targetH).toBeLessThanOrEqual(1080);
   expect(result.hiddenBudgetUs).toBe(0);
   expect(result.visibleBudgetUs).toBe(300);
-  expect(result.scrollWidth).toBeLessThanOrEqual(result.innerWidth);
+  expect(result.scrollWidth).toBe(390);
+  expect(result.innerWidth).toBe(390);
   expect(result.smallControls).toEqual([]);
-  expect(result.uniqueRgbColors).toBeGreaterThan(10);
+  expect(result.uniqueRgbColors).toBeGreaterThan(40);
   expect(result.theme).toBe("dark");
   expect(result.bodyBg).toBe("rgb(29, 32, 33)");
   expect(consoleErrors).toEqual([]);

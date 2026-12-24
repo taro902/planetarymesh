@@ -89,6 +89,7 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
 
     const rootEl = document.querySelector("[data-pm-cockpit='v2']");
     const bodyBg = getComputedStyle(document.body).backgroundColor;
+    const microBarCount = document.querySelectorAll(".pm-bar-f").length;
 
     return {
       isolated: globalThis.crossOriginIsolated === true,
@@ -98,6 +99,7 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
       dcThreshold,
       dcOrdered,
       uniqueRgbColors,
+      microBarCount,
       hasCl0,
       hasCl13,
       hasCl17,
@@ -115,7 +117,8 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
   expect(result.abiVersion).toBe(1);
   expect(result.dcThreshold).toBe(16384);
   expect(result.dcOrdered).toBe(false);
-  expect(result.uniqueRgbColors).toBeGreaterThan(10);
+  expect(result.uniqueRgbColors).toBeGreaterThan(40);
+  expect(result.microBarCount).toBeGreaterThanOrEqual(16);
   expect(result.hasCl0).toBe(true);
   expect(result.hasCl13).toBe(true);
   expect(result.hasCl17).toBe(true);
@@ -133,12 +136,14 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
   if (checkWasm) {
     expect(result.wasmProbe).not.toBeNull();
     expect(result.wasmProbe?.loaded).toBe(true);
+    expect(result.wasmProbe?.sharedMemory).toBe(true);
     expect(result.wasmProbe?.abiVersion).toBe(1);
     expect(result.wasmProbe?.sabTotalBytes).toBe(5115904);
     expect(result.wasmProbe?.exportFunctionCount).toBe(67);
     await page.getByRole("button", { name: "Probe WASM" }).click();
     await page.waitForTimeout(150);
     await expect(page.locator("[data-pm-wasm-strip='live']")).toContainText("Verified");
+    await expect(page.locator("[data-pm-wasm-strip='live']")).toContainText("Shared (SAB)");
   }
 
   for (const lensIdx of [1, 2, 3, 4, 0]) {
@@ -160,7 +165,7 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
       }
       return s.size;
     });
-    expect(cols).toBeGreaterThan(10);
+    expect(cols).toBeGreaterThan(40);
   }
 
   for (const mode of ["ascii", "split", "3d"] as const) {
@@ -182,7 +187,7 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
       }
       return s.size;
     });
-    expect(cols).toBeGreaterThan(10);
+    expect(cols).toBeGreaterThan(40);
   }
 
   await page.getByRole("button", { name: ">_ Console" }).click();
@@ -192,15 +197,24 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
     await cmdInput.fill("probe");
     await cmdInput.press("Enter");
     await page.waitForTimeout(180);
+    await expect(page.locator("[data-pm-console-log='output']")).toContainText("shared=true");
     await expect(page.locator("[data-pm-console-log='output']")).toContainText("pm_abi_version=1");
     await expect(page.locator("[data-pm-console-log='output']")).toContainText("5115904");
   }
+  await cmdInput.fill("fault lora");
+  await cmdInput.press("Enter");
+  await expect(page.locator("[data-pm-console-log='output']")).toContainText("FAULT [LORA]");
   await cmdInput.fill("sab");
   await cmdInput.press("Enter");
   await expect(page.locator("[data-pm-console-log='output']")).toContainText("0x504D4D4C");
+  await cmdInput.fill("split 0.5");
+  await cmdInput.press("Enter");
+  await expect(page.locator("[data-render-mode='split']")).toHaveAttribute("data-active", "true");
   await cmdInput.press("Escape");
   await page.keyboard.press("2");
   await expect(page.locator("[data-lens='1']")).toHaveAttribute("data-active", "true");
+  await page.keyboard.press("a");
+  await expect(page.locator("[data-render-mode='3d']")).toHaveAttribute("data-active", "true");
   await page.keyboard.press("a");
   await expect(page.locator("[data-render-mode='ascii']")).toHaveAttribute("data-active", "true");
   await page.keyboard.press("f");
@@ -225,10 +239,16 @@ test("chromium Dawn SAB 5115904B layout, live cockpit, WASM C-ABI, and interacti
   await expect(page.getByRole("button", { name: "Insiden Sebelumnya" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Ekspor JSON Forensik Bebas PII" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Tema Terang" }).click();
+  const themeBtn = page.locator("[data-pm-theme-btn='1']");
+  await themeBtn.click();
+  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "everforest");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(39, 46, 51)");
+  await themeBtn.click();
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "light");
-  await page.getByRole("button", { name: "Tema Gelap" }).click();
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(251, 241, 199)");
+  await themeBtn.click();
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "dark");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(29, 32, 33)");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

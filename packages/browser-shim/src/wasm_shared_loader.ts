@@ -57,18 +57,27 @@ export async function instantiatePlanetaryWasm(
         buildImportObject(modName, fieldName, existingMemory),
       );
     } else if (isSharedArrayBufferAvailable()) {
-      const sharedMem = new WebAssembly.Memory({
-        initial: WASM_INITIAL_PAGES,
-        maximum: WASM_MAX_SHARED_PAGES,
-        shared: true,
-      });
-      try {
-        instance = await WebAssembly.instantiate(
-          compiled,
-          buildImportObject(modName, fieldName, sharedMem),
-        );
-        activeMemory = sharedMem;
-      } catch {
+      const tryShared = async (initial: number): Promise<{ instance: WebAssembly.Instance; memory: WebAssembly.Memory } | null> => {
+        try {
+          const sharedMem = new WebAssembly.Memory({
+            initial,
+            maximum: WASM_MAX_SHARED_PAGES,
+            shared: true,
+          });
+          const inst = await WebAssembly.instantiate(
+            compiled,
+            buildImportObject(modName, fieldName, sharedMem),
+          );
+          return { instance: inst, memory: sharedMem };
+        } catch {
+          return null;
+        }
+      };
+      const sharedRes = (await tryShared(WASM_INITIAL_PAGES)) ?? (await tryShared(128));
+      if (sharedRes !== null) {
+        instance = sharedRes.instance;
+        activeMemory = sharedRes.memory;
+      } else {
         const plainMem = new WebAssembly.Memory({
           initial: WASM_INITIAL_PAGES,
           maximum: WASM_MAX_SHARED_PAGES,

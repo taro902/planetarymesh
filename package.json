@@ -14,6 +14,7 @@
     "typecheck:all": "pnpm --filter @planetarymesh/browser-shim run typecheck && pnpm --filter @planetarymesh/ui-cockpit run typecheck",
     "build:shim": "pnpm --filter @planetarymesh/browser-shim run build",
     "build:ui": "pnpm --filter @planetarymesh/ui-cockpit run build",
+    "build:wasm": "cargo build --profile wasm-release --target wasm32-unknown-unknown -Z build-std=core,alloc,panic_abort -p pm-wasm-entry",
     "build": "pnpm -r build",
     "verify:budget": "bash scripts/verify_brotli_budget_362kib.sh",
     "test:browser": "playwright test --config sim-chaos-fmea/browser-matrix/playwright.config.ts",

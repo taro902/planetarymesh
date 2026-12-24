@@ -1,5 +1,5 @@
 export type CockpitLanguage = "id" | "en" | "zh" | "ja" | "es" | "de";
-export type CockpitTheme = "light" | "dark";
+export type CockpitTheme = "dark" | "everforest" | "light";
 export type RenderViewportMode = "3d" | "ascii" | "split";
 
 export interface WasmProbeReport {

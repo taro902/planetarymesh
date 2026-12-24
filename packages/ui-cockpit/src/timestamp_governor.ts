@@ -1,10 +1,6 @@
 import type {
-    GpuBufferLike,
-    GpuCommandEncoderLike,
-    GpuDeviceLike,
-    GpuPassTimestampWrites,
-    GpuQuerySetLike,
-    PassTimingMicros,
+  GpuBufferLike, GpuCommandEncoderLike, GpuDeviceLike,
+  GpuPassTimestampWrites, GpuQuerySetLike, PassTimingMicros,
 } from "./webgpu_types.js";
 
 export const PASS_COUNT = 6;
@@ -18,311 +14,152 @@ export const MIN_AGENT_COUNT = 1024;
 export const MAX_AGENT_COUNT = 16384;
 export const PASS_BUDGETS_US: readonly number[] = [18, 34, 68, 74, 58, 48];
 
-const GPU_BUFFER_USAGE_QUERY_RESOLVE = 0x0200;
-const GPU_BUFFER_USAGE_COPY_SRC = 0x0004;
-const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
-const GPU_BUFFER_USAGE_MAP_READ = 0x0001;
-const GPU_MAP_MODE_READ = 0x0001;
-
 export interface GovernorSnapshot {
-    readonly hardwareTimestampsActive: boolean;
-    readonly agentCount: number;
-    readonly totalGpuUs: number;
-    readonly frameBudgetPctX10000: number;
-    readonly within300UsBudget: boolean;
-    readonly throttleEvents: number;
-    readonly readbackFramesCompleted: number;
-    readonly hardwareReadbacksCompleted: number;
-    readonly budgetCapUs: number;
-    readonly maxAgentCap: number;
-    readonly passes: PassTimingMicros;
+  readonly hardwareTimestampsActive: boolean;
+  readonly agentCount: number;
+  readonly totalGpuUs: number;
+  readonly frameBudgetPctX10000: number;
+  readonly within300UsBudget: boolean;
+  readonly throttleEvents: number;
+  readonly readbackFramesCompleted: number;
+  readonly hardwareReadbacksCompleted: number;
+  readonly budgetCapUs: number;
+  readonly maxAgentCap: number;
+  readonly passes: PassTimingMicros;
 }
 
+const clp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
 export function clampAgentCount(value: number, maxCap = MAX_AGENT_COUNT): number {
-    const ceiling = Math.max(MIN_AGENT_COUNT, Math.min(MAX_AGENT_COUNT, maxCap));
-    if (value < MIN_AGENT_COUNT) {
-        return MIN_AGENT_COUNT;
-    }
-    if (value > ceiling) {
-        return ceiling;
-    }
-    return value;
+  return clp(value, MIN_AGENT_COUNT, clp(maxCap, MIN_AGENT_COUNT, MAX_AGENT_COUNT));
 }
 
 export function computeNextAgentCount(
-    currentAgents: number,
-    totalGpuUs: number,
-    integralTerm: number,
-    budgetCapUs = TARGET_BUDGET_US,
-    maxCap = MAX_AGENT_COUNT,
+  cur: number,
+  totalGpuUs: number,
+  integ: number,
+  budgetCapUs = TARGET_BUDGET_US,
+  maxCap = MAX_AGENT_COUNT,
 ): { readonly nextAgents: number; readonly nextIntegral: number; readonly throttled: boolean } {
-    const triggerUs = Math.max(80, Math.round((budgetCapUs * GOVERNOR_TRIGGER_US) / TARGET_BUDGET_US));
-    const setpointUs = Math.max(70, Math.round((budgetCapUs * GOVERNOR_SETPOINT_US) / TARGET_BUDGET_US));
-    const recoveryUs = Math.max(60, Math.round((budgetCapUs * GOVERNOR_RECOVERY_US) / TARGET_BUDGET_US));
-    const ceiling = Math.max(MIN_AGENT_COUNT, Math.min(MAX_AGENT_COUNT, maxCap));
-    if (totalGpuUs > triggerUs) {
-        const scaled = Math.floor((currentAgents * setpointUs) / totalGpuUs);
-        return {
-            nextAgents: clampAgentCount(scaled, ceiling),
-            nextIntegral: 0,
-            throttled: true,
-        };
-    }
-    if (totalGpuUs > 0 && totalGpuUs < recoveryUs && currentAgents < ceiling) {
-        const errorUs = setpointUs - totalGpuUs;
-        const nextIntegral = Math.min(integralTerm + errorUs, 4096);
-        const step = Math.max(64, Math.floor(nextIntegral / 8));
-        return {
-            nextAgents: clampAgentCount(currentAgents + step, ceiling),
-            nextIntegral,
-            throttled: false,
-        };
-    }
-    return {
-        nextAgents: clampAgentCount(currentAgents, ceiling),
-        nextIntegral: integralTerm,
-        throttled: false,
-    };
+  const sc = budgetCapUs / TARGET_BUDGET_US, ceil = clp(maxCap, MIN_AGENT_COUNT, MAX_AGENT_COUNT);
+  const trig = Math.max(80, Math.round(GOVERNOR_TRIGGER_US * sc));
+  const setp = Math.max(70, Math.round(GOVERNOR_SETPOINT_US * sc));
+  const recv = Math.max(60, Math.round(GOVERNOR_RECOVERY_US * sc));
+  if (totalGpuUs > trig) return { nextAgents: clampAgentCount(Math.floor((cur * setp) / totalGpuUs), ceil), nextIntegral: 0, throttled: true };
+  if (totalGpuUs > 0 && totalGpuUs < recv && cur < ceil) {
+    const ni = Math.min(integ + setp - totalGpuUs, 4096);
+    return { nextAgents: clampAgentCount(cur + Math.max(64, Math.floor(ni / 8)), ceil), nextIntegral: ni, throttled: false };
+  }
+  return { nextAgents: clampAgentCount(cur, ceil), nextIntegral: integ, throttled: false };
 }
 
 export class TimestampGovernor {
-    private readonly querySet: GpuQuerySetLike | null;
-    private readonly resolveBuffer: GpuBufferLike | null;
-    private readonly readbackRing: readonly (GpuBufferLike | null)[];
-    private readonly slotBusy: boolean[];
-    private readonly slotSubmitted: boolean[];
-    private readonly passUs: number[];
-    private readonly hardwareEnabled: boolean;
-    private frameIndex: number;
-    private agentCount: number;
-    private maxAgentCap: number;
-    private budgetCapUs: number;
-    private integralUs: number;
-    private totalGpuUs: number;
-    private throttleEvents: number;
-    private readbackFramesCompleted: number;
-    private hardwareReadbacksCompleted: number;
+  private readonly qs: GpuQuerySetLike | null = null;
+  private readonly rb: GpuBufferLike | null = null;
+  private readonly ring: readonly (GpuBufferLike | null)[] = [null, null, null];
+  private readonly busy = [false, false, false];
+  private readonly sub = [false, false, false];
+  private readonly ps = [...PASS_BUDGETS_US];
+  private readonly hw: boolean;
+  private fi = 0;
+  private ag: number;
+  private mc = MAX_AGENT_COUNT;
+  private bc = TARGET_BUDGET_US;
+  private ig = 0;
+  private tu = 0;
+  private te = 0;
+  private rf = 0;
+  private hr = 0;
 
-    public constructor(device: GpuDeviceLike | null, initialAgents = MAX_AGENT_COUNT) {
-        this.maxAgentCap = MAX_AGENT_COUNT;
-        this.budgetCapUs = TARGET_BUDGET_US;
-        this.agentCount = clampAgentCount(initialAgents, this.maxAgentCap);
-        this.integralUs = 0;
-        this.totalGpuUs = 0;
-        this.throttleEvents = 0;
-        this.readbackFramesCompleted = 0;
-        this.hardwareReadbacksCompleted = 0;
-        this.frameIndex = 0;
-        this.passUs = [18, 34, 68, 74, 58, 48];
-        this.slotBusy = [false, false, false];
-        this.slotSubmitted = [false, false, false];
-
-        const hasFeature =
-            device !== null &&
-            device.features !== undefined &&
-            device.features.has("timestamp-query") &&
-            device.createQuerySet !== undefined;
-
-        if (hasFeature && device !== null && device.createQuerySet !== undefined) {
-            const byteSize = TIMESTAMP_QUERY_COUNT * 8;
-            this.querySet = device.createQuerySet({
-                type: "timestamp",
-                count: TIMESTAMP_QUERY_COUNT,
-            });
-            this.resolveBuffer = device.createBuffer({
-                size: byteSize,
-                usage: GPU_BUFFER_USAGE_QUERY_RESOLVE | GPU_BUFFER_USAGE_COPY_SRC,
-            });
-            const ring: GpuBufferLike[] = [];
-            for (let i = 0; i < READBACK_RING_SIZE; i += 1) {
-                ring.push(
-                    device.createBuffer({
-                        size: byteSize,
-                        usage: GPU_BUFFER_USAGE_COPY_DST | GPU_BUFFER_USAGE_MAP_READ,
-                    }),
-                );
-            }
-            this.readbackRing = ring;
-            this.hardwareEnabled = true;
-        } else {
-            this.querySet = null;
-            this.resolveBuffer = null;
-            this.readbackRing = [null, null, null];
-            this.hardwareEnabled = false;
-        }
+  public constructor(device: GpuDeviceLike | null, initialAgents = MAX_AGENT_COUNT) {
+    this.ag = clampAgentCount(initialAgents, this.mc);
+    const ok = Boolean(device?.features?.has("timestamp-query") && device?.createQuerySet);
+    this.hw = ok;
+    if (ok && device?.createQuerySet) {
+      const sz = TIMESTAMP_QUERY_COUNT * 8;
+      this.qs = device.createQuerySet({ type: "timestamp", count: TIMESTAMP_QUERY_COUNT });
+      this.rb = device.createBuffer({ size: sz, usage: 0x0204 });
+      this.ring = [0, 1, 2].map(() => device.createBuffer({ size: sz, usage: 0x0009 }));
     }
+  }
 
-    public setLimits(budgetCapUs: number, maxAgentCap: number): void {
-        this.budgetCapUs = Math.max(100, Math.min(TARGET_BUDGET_US, Math.round(budgetCapUs)));
-        this.maxAgentCap = clampAgentCount(Math.round(maxAgentCap), MAX_AGENT_COUNT);
-        this.agentCount = clampAgentCount(this.agentCount, this.maxAgentCap);
-    }
+  public setLimits(budgetCapUs: number, maxAgentCap: number): void {
+    this.bc = clp(Math.round(budgetCapUs), 100, TARGET_BUDGET_US);
+    this.mc = clampAgentCount(Math.round(maxAgentCap), MAX_AGENT_COUNT);
+    this.ag = clampAgentCount(this.ag, this.mc);
+  }
 
-    public isHardwareEnabled(): boolean {
-        return this.hardwareEnabled;
-    }
+  public isHardwareEnabled(): boolean { return this.hw; }
+  public currentAgentCount(): number { return this.ag; }
 
-    public currentAgentCount(): number {
-        return this.agentCount;
-    }
+  public timestampWritesForPass(i: number): GpuPassTimestampWrites | undefined {
+    if (!this.hw || !this.qs || i < 0 || i >= PASS_COUNT) return undefined;
+    return { querySet: this.qs, beginningOfPassWriteIndex: i * 2, endOfPassWriteIndex: i * 2 + 1 };
+  }
 
-    public timestampWritesForPass(passIndex: number): GpuPassTimestampWrites | undefined {
-        if (!this.hardwareEnabled || this.querySet === null) {
-            return undefined;
-        }
-        if (passIndex < 0 || passIndex >= PASS_COUNT) {
-            return undefined;
-        }
-        return {
-            querySet: this.querySet,
-            beginningOfPassWriteIndex: passIndex * 2,
-            endOfPassWriteIndex: passIndex * 2 + 1,
-        };
+  public encodeResolve(enc: GpuCommandEncoderLike): number {
+    const sl = this.fi % READBACK_RING_SIZE, stg = this.ring[sl];
+    if (this.hw && this.qs && this.rb && enc.resolveQuerySet && stg && !this.busy[sl]) {
+      enc.resolveQuerySet(this.qs, 0, TIMESTAMP_QUERY_COUNT, this.rb, 0);
+      enc.copyBufferToBuffer(this.rb, 0, stg, 0, TIMESTAMP_QUERY_COUNT * 8);
+      this.sub[sl] = true;
     }
+    return sl;
+  }
 
-    public encodeResolve(encoder: GpuCommandEncoderLike): number {
-        const writeSlot = this.frameIndex % READBACK_RING_SIZE;
-        if (
-            this.hardwareEnabled &&
-            this.querySet !== null &&
-            this.resolveBuffer !== null &&
-            encoder.resolveQuerySet !== undefined
-        ) {
-            const staging = this.readbackRing[writeSlot] ?? null;
-            if (staging !== null && !(this.slotBusy[writeSlot] ?? false)) {
-                encoder.resolveQuerySet(
-                    this.querySet,
-                    0,
-                    TIMESTAMP_QUERY_COUNT,
-                    this.resolveBuffer,
-                    0,
-                );
-                encoder.copyBufferToBuffer(
-                    this.resolveBuffer,
-                    0,
-                    staging,
-                    0,
-                    TIMESTAMP_QUERY_COUNT * 8,
-                );
-                this.slotSubmitted[writeSlot] = true;
-            }
-        }
-        return writeSlot;
-    }
+  public scheduleReadbackNMinus2(): void {
+    const cur = this.fi++;
+    if (!this.hw || cur < 2) return;
+    const sl = (cur - 2) % READBACK_RING_SIZE, stg = this.ring[sl];
+    if (!stg || this.busy[sl] || !this.sub[sl]) return;
+    this.busy[sl] = true; this.sub[sl] = false;
+    void stg.mapAsync(1).then(() => {
+      try { this.ingestHardwareTimestampsNs(new BigUint64Array(stg.getMappedRange(0, TIMESTAMP_QUERY_COUNT * 8))); }
+      finally { stg.unmap(); this.busy[sl] = false; }
+    }, () => { this.busy[sl] = false; });
+  }
 
-    public scheduleReadbackNMinus2(): void {
-        const currentFrame = this.frameIndex;
-        this.frameIndex += 1;
-        if (!this.hardwareEnabled || currentFrame < 2) {
-            return;
-        }
-        const readSlot = (currentFrame - 2) % READBACK_RING_SIZE;
-        const staging = this.readbackRing[readSlot] ?? null;
-        if (
-            staging === null ||
-            (this.slotBusy[readSlot] ?? false) ||
-            !(this.slotSubmitted[readSlot] ?? false)
-        ) {
-            return;
-        }
-        this.slotBusy[readSlot] = true;
-        this.slotSubmitted[readSlot] = false;
-        void staging.mapAsync(GPU_MAP_MODE_READ).then(
-            () => {
-                try {
-                    const mapped = staging.getMappedRange(0, TIMESTAMP_QUERY_COUNT * 8);
-                    const rawNs = new BigUint64Array(mapped);
-                    this.ingestHardwareTimestampsNs(rawNs);
-                } finally {
-                    staging.unmap();
-                    this.slotBusy[readSlot] = false;
-                }
-            },
-            () => {
-                this.slotBusy[readSlot] = false;
-            },
-        );
+  public ingestHardwareTimestampsNs(ts: BigUint64Array): GovernorSnapshot {
+    let sum = 0;
+    for (let p = 0; p < PASS_COUNT; p += 1) {
+      const a = ts[p * 2] ?? 0n, b = ts[p * 2 + 1] ?? a;
+      const us = Number(b >= a ? b - a : 0n) / 1000;
+      this.ps[p] = us; sum += us;
     }
+    this.hr += 1;
+    return this.step(sum);
+  }
 
-    public ingestHardwareTimestampsNs(timestampsNs: BigUint64Array): GovernorSnapshot {
-        let sumUs = 0;
-        for (let p = 0; p < PASS_COUNT; p += 1) {
-            const startNs = timestampsNs[p * 2] ?? 0n;
-            const endNs = timestampsNs[p * 2 + 1] ?? startNs;
-            const deltaNs = endNs >= startNs ? endNs - startNs : 0n;
-            const us = Number(deltaNs) / 1000;
-            this.passUs[p] = us;
-            sumUs += us;
-        }
-        this.hardwareReadbacksCompleted += 1;
-        return this.applyControlStep(sumUs);
-    }
+  public ingestSyntheticPassUs(pm: readonly number[]): GovernorSnapshot {
+    let sum = 0;
+    for (let p = 0; p < PASS_COUNT; p += 1) { const s = Math.max(0, pm[p] ?? 0); this.ps[p] = s; sum += s; }
+    return this.step(sum);
+  }
 
-    public ingestSyntheticPassUs(passMicros: readonly number[]): GovernorSnapshot {
-        let sumUs = 0;
-        for (let p = 0; p < PASS_COUNT; p += 1) {
-            const v = passMicros[p] ?? 0;
-            const safe = v > 0 ? v : 0;
-            this.passUs[p] = safe;
-            sumUs += safe;
-        }
-        return this.applyControlStep(sumUs);
-    }
+  private step(sum: number): GovernorSnapshot {
+    this.tu = sum; this.rf += 1;
+    const nx = computeNextAgentCount(this.ag, sum, this.ig, this.bc, this.mc);
+    this.ag = nx.nextAgents; this.ig = nx.nextIntegral;
+    if (nx.throttled) this.te += 1;
+    return this.snapshot();
+  }
 
-    private applyControlStep(sumUs: number): GovernorSnapshot {
-        this.totalGpuUs = sumUs;
-        this.readbackFramesCompleted += 1;
-        const next = computeNextAgentCount(
-            this.agentCount,
-            sumUs,
-            this.integralUs,
-            this.budgetCapUs,
-            this.maxAgentCap,
-        );
-        this.agentCount = next.nextAgents;
-        this.integralUs = next.nextIntegral;
-        if (next.throttled) {
-            this.throttleEvents += 1;
-        }
-        return this.snapshot();
-    }
+  public snapshot(): GovernorSnapshot {
+    const p = this.ps;
+    return {
+      hardwareTimestampsActive: this.hw && this.hr > 0,
+      agentCount: this.ag, totalGpuUs: this.tu,
+      frameBudgetPctX10000: Math.round((this.tu / 16666.6667) * 1000000),
+      within300UsBudget: this.tu <= this.bc,
+      throttleEvents: this.te, readbackFramesCompleted: this.rf,
+      hardwareReadbacksCompleted: this.hr,
+      budgetCapUs: this.bc, maxAgentCap: this.mc,
+      passes: { pass1Us: p[0] ?? 0, pass2Us: p[1] ?? 0, pass3Us: p[2] ?? 0, pass4Us: p[3] ?? 0, pass5Us: p[4] ?? 0, pass6Us: p[5] ?? 0 },
+    };
+  }
 
-    public snapshot(): GovernorSnapshot {
-        const pctX10000 = Math.round((this.totalGpuUs / 16666.6667) * 1000000);
-        return {
-            hardwareTimestampsActive: this.hardwareEnabled && this.hardwareReadbacksCompleted > 0,
-            agentCount: this.agentCount,
-            totalGpuUs: this.totalGpuUs,
-            frameBudgetPctX10000: pctX10000,
-            within300UsBudget: this.totalGpuUs <= this.budgetCapUs,
-            throttleEvents: this.throttleEvents,
-            readbackFramesCompleted: this.readbackFramesCompleted,
-            hardwareReadbacksCompleted: this.hardwareReadbacksCompleted,
-            budgetCapUs: this.budgetCapUs,
-            maxAgentCap: this.maxAgentCap,
-            passes: {
-                pass1Us: this.passUs[0] ?? 0,
-                pass2Us: this.passUs[1] ?? 0,
-                pass3Us: this.passUs[2] ?? 0,
-                pass4Us: this.passUs[3] ?? 0,
-                pass5Us: this.passUs[4] ?? 0,
-                pass6Us: this.passUs[5] ?? 0,
-            },
-        };
-    }
-
-    public destroy(): void {
-        if (this.querySet !== null) {
-            this.querySet.destroy();
-        }
-        if (this.resolveBuffer !== null) {
-            this.resolveBuffer.destroy();
-        }
-        for (let i = 0; i < this.readbackRing.length; i += 1) {
-            const b = this.readbackRing[i] ?? null;
-            if (b !== null) {
-                b.destroy();
-            }
-        }
-    }
+  public destroy(): void {
+    this.qs?.destroy(); this.rb?.destroy();
+    for (const b of this.ring) b?.destroy();
+  }
 }
