@@ -151,6 +151,12 @@ pub unsafe extern "C" fn pm_render_histogram_resolve_map(
 }
 
 #[cfg(test)]
+pub(crate) fn reset_render_rt_for_test() {
+    let mut rt = RENDER_RT.lock();
+    *rt = RenderWorkerRuntime::new_default();
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -172,15 +178,20 @@ mod tests {
 
     #[test]
     fn render_entry_handles_unaligned_directive_pointer() {
+        let _guard = crate::RENDER_RT_TEST_GUARD.lock();
+        reset_render_rt_for_test();
         let mut buf = [0u8; 32];
         let ptr = unsafe { buf.as_mut_ptr().add(1).cast::<u32>() };
         assert_eq!(unsafe { pm_render_step_frame_pid(0, 250, 1_920, 1_080, 256, ptr) }, 1);
         let should_render = unsafe { ptr.read_unaligned() };
         assert_eq!(should_render, 1);
+        reset_render_rt_for_test();
     }
 
     #[test]
     fn prop_render_exports_adversarial_c_abi_bounds() {
+        let _guard = crate::RENDER_RT_TEST_GUARD.lock();
+        reset_render_rt_for_test();
         assert_eq!(unsafe { pm_render_acquire_plane(core::ptr::null(), 0, core::ptr::null_mut()) }, u32::MAX);
         assert_eq!(unsafe { pm_render_acquire_plane(core::ptr::null(), usize::MAX, core::ptr::null_mut()) }, u32::MAX);
         assert_eq!(unsafe { pm_render_step_frame_pid(0, 0, 0, 0, 0, core::ptr::null_mut()) }, 0);
@@ -194,5 +205,6 @@ mod tests {
         let sum = [0u8; 256];
         let _ = unsafe { pm_render_histogram_resolve_map(core::ptr::null(), usize::MAX, u32::MAX, sum.as_ptr()) };
         assert_eq!(unsafe { pm_render_histogram_resolve_map(core::ptr::null(), 0, 0, sum.as_ptr()) }, 0);
+        reset_render_rt_for_test();
     }
 }

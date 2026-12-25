@@ -258,5 +258,5 @@ pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
         diff |= a[i] ^ b[i];
         i += 1;
     }
-    diff == 0
+    core::hint::black_box(diff) == 0
 }

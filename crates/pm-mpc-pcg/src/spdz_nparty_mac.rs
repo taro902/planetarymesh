@@ -297,7 +297,7 @@ impl SpdzPartyState {
                 openings[j].sigma,
                 &openings[j].salt,
             );
-            if expected != commit_by_party[pid] {
+            if !ct_eq_32(&expected, &commit_by_party[pid]) {
                 self.zeroize_delta(Some(openings[j].party_id));
                 return Ok(MacCheckOutcome::IdentifiableCommitmentAbort {
                     culprit_party: openings[j].party_id,
@@ -307,7 +307,7 @@ impl SpdzPartyState {
             j += 1;
         }
 
-        if residual != Fp61Ext2::ZERO {
+        if black_box(residual.c0.raw() | residual.c1.raw()) != 0 {
             self.zeroize_delta(None);
             return Ok(MacCheckOutcome::MacForgeryAbort { residual });
         }
@@ -340,6 +340,17 @@ impl SpdzPartyState {
             expanded_bytes: PCG_EXPANDED_OUTPUT_BYTES as u32,
         }
     }
+}
+
+#[inline]
+pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    let mut i = 0usize;
+    while i < 32 {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
+    black_box(diff) == 0
 }
 
 pub fn compute_mac_commitment(

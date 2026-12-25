@@ -256,6 +256,25 @@ pub const fn leaf_seed_to_ext2(leaf: &[u8; 16]) -> Fp61Ext2 {
     Fp61Ext2::new(Fp61::from_u64_reduced(w0), Fp61::from_u64_reduced(w1))
 }
 
+#[inline]
+fn ct_select_seed16(bit: u8, when_zero: [u8; 16], when_one: [u8; 16]) -> [u8; 16] {
+    let mask = core::hint::black_box(0u8.wrapping_sub(bit & 1));
+    let nmask = !mask;
+    let mut out = [0u8; 16];
+    let mut i = 0usize;
+    while i < 16 {
+        out[i] = (when_zero[i] & nmask) | (when_one[i] & mask);
+        i += 1;
+    }
+    out
+}
+
+#[inline]
+fn ct_select_usize(bit: u8, when_zero: usize, when_one: usize) -> usize {
+    let mask = core::hint::black_box(0usize.wrapping_sub(usize::from(bit & 1)));
+    (when_zero & !mask) | (when_one & mask)
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct GgmPuncturedKey {
     pub puncture_index: u16,
@@ -279,13 +298,8 @@ impl GgmPuncturedKey {
         while level < PCG_GGM_DEPTH {
             let (left, right) = blake3_128_prg_split(&curr, block_id, level as u8);
             let bit = ggm_path_bit(puncture_index, level)?;
-            if bit == 0 {
-                sibling_seeds[level] = right;
-                curr = left;
-            } else {
-                sibling_seeds[level] = left;
-                curr = right;
-            }
+            sibling_seeds[level] = ct_select_seed16(bit, right, left);
+            curr = ct_select_seed16(bit, left, right);
             level += 1;
         }
         Ok((
@@ -317,7 +331,7 @@ impl GgmPuncturedKey {
         while level < PCG_GGM_DEPTH {
             let (left, right) = blake3_128_prg_split(&curr, block_id, level as u8);
             let bit = ggm_path_bit(leaf_index, level)?;
-            curr = if bit == 0 { left } else { right };
+            curr = ct_select_seed16(bit, left, right);
             level += 1;
         }
         Ok(Some(curr))
@@ -336,24 +350,15 @@ impl GgmPuncturedKey {
         while level < PCG_GGM_DEPTH {
             let bit = ggm_path_bit(self.puncture_index, level)?;
             let span = 1usize << ((PCG_GGM_DEPTH - 1) - level);
-            if bit == 0 {
-                expand_subtree_leaves(
-                    &self.sibling_seeds[level],
-                    level + 1,
-                    prefix + span,
-                    block_id,
-                    out,
-                )?;
-            } else {
-                expand_subtree_leaves(
-                    &self.sibling_seeds[level],
-                    level + 1,
-                    prefix,
-                    block_id,
-                    out,
-                )?;
-                prefix += span;
-            }
+            let start_idx = ct_select_usize(bit, prefix + span, prefix);
+            expand_subtree_leaves(
+                &self.sibling_seeds[level],
+                level + 1,
+                start_idx,
+                block_id,
+                out,
+            )?;
+            prefix += ct_select_usize(bit, 0, span);
             level += 1;
         }
         out[self.puncture_index as usize] = [0u8; 16];
@@ -425,7 +430,7 @@ pub fn eval_full_ggm_leaf(
     while level < PCG_GGM_DEPTH {
         let (left, right) = blake3_128_prg_split(&curr, block_id, level as u8);
         let bit = ggm_path_bit(leaf_index, level)?;
-        curr = if bit == 0 { left } else { right };
+        curr = ct_select_seed16(bit, left, right);
         level += 1;
     }
     Ok(curr)

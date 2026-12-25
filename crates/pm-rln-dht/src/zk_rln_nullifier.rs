@@ -13,16 +13,14 @@ const DOMAIN_RLN_SIGNAL: u32 = 0x524C_4E04;
 pub const fn fp61_add(a: u64, b: u64) -> u64 {
     let s = (a % P61) + (b % P61);
     let folded = (s & P61) + (s >> 61);
-    if folded >= P61 {
-        folded - P61
-    } else {
-        folded
-    }
+    let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
+    folded - (P61 & sub_mask)
 }
 
 pub const fn fp61_neg(a: u64) -> u64 {
     let r = a % P61;
-    if r == 0 { 0 } else { P61 - r }
+    let non_zero_mask = 0u64.wrapping_sub((r != 0) as u64);
+    (P61 - r) & non_zero_mask
 }
 
 pub const fn fp61_sub(a: u64, b: u64) -> u64 {
@@ -35,11 +33,8 @@ pub const fn fp61_mul(a: u64, b: u64) -> u64 {
     let hi = (prod >> 61) as u64;
     let s = lo + hi;
     let folded = (s & P61) + (s >> 61);
-    if folded >= P61 {
-        folded - P61
-    } else {
-        folded
-    }
+    let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
+    folded - (P61 & sub_mask)
 }
 
 pub const fn fp61_pow(base: u64, mut exp: u64) -> u64 {
@@ -169,7 +164,8 @@ pub fn recover_secret_from_double_signal(
 
     let com_check = rln_identity_commitment(recovered_a0)?;
     let null_check = rln_epoch_nullifier(recovered_a1);
-    if com_check != s1.identity_commitment || null_check != s1.nullifier {
+    let verify_diff = (com_check ^ s1.identity_commitment) | (null_check ^ s1.nullifier);
+    if core::hint::black_box(verify_diff) != 0 {
         return Err(RlnDhtError::CommitmentVerificationFailed);
     }
 

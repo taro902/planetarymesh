@@ -18,6 +18,17 @@ pub struct OpfsRagShard {
     pub values: [u64; PIR_VECTOR_DIM],
 }
 
+#[inline]
+pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    let mut i = 0usize;
+    while i < 32 {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
+    core::hint::black_box(diff) == 0
+}
+
 impl OpfsRagShard {
     pub fn compute_digest(shard_id: u32, values: &[u64; PIR_VECTOR_DIM]) -> [u8; 32] {
         let mut buf = [0u8; 16 + 4 + PIR_VECTOR_DIM * 8];
@@ -52,7 +63,7 @@ impl OpfsRagShard {
                 return Err(LoraPirError::NonCanonicalFieldElement);
             }
         }
-        if Self::compute_digest(self.shard_id, &self.values) != self.digest {
+        if !ct_eq_32(&Self::compute_digest(self.shard_id, &self.values), &self.digest) {
             return Err(LoraPirError::VerificationFailed);
         }
         Ok(())

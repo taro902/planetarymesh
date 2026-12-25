@@ -65,7 +65,7 @@ test("firefox non-COOP SAB fallback, 1000us RFP midpoint estimator bounds, and l
   expect(metrics.fineErr).toBeCloseTo(0.025, 6);
   expect(metrics.uniqueRgbColors).toBeGreaterThan(40);
   expect(metrics.theme).toBe("studio-dark");
-  expect(metrics.bodyBg).toBe("rgb(15, 16, 20)");
+  expect(metrics.bodyBg).toBe("rgb(12, 13, 16)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

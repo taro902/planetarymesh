@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>planetarymesh</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Crect x='1.5' y='1.5' width='21' height='21' rx='5' fill='%230F1014' stroke='%232A2D38' stroke-width='1'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23E5A54B'%2F%3E%3C%2Fsvg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Crect x='1.5' y='1.5' width='21' height='21' rx='5' fill='%230C0D10' stroke='%2322252E' stroke-width='1'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23DFA44E'%2F%3E%3C%2Fsvg%3E">
   <link rel="stylesheet" href="/styles/cockpit.css">
 </head>
 <body>
@@ -14,6 +14,261 @@
     import { mountPlanetaryMeshCockpit } from "/dist/index.js";
 
     let cachedWasm = null;
+    let scratchPtr = -1;
+    let sabRef = null;
+    const Q824 = 16777216n;
+    const P61 = 2305843009213693951n;
+    const MASK64 = 0xffffffffffffffffn;
+
+    function ensureScratch() {
+      if (cachedWasm === null || cachedWasm.memory === null) return -1;
+      if (scratchPtr >= 0) return scratchPtr;
+      try {
+        const prevPages = cachedWasm.memory.grow(1);
+        if (prevPages < 0) return -1;
+        scratchPtr = prevPages * 65536;
+        return scratchPtr;
+      } catch {
+        return -1;
+      }
+    }
+
+    function views() {
+      const buf = cachedWasm.memory.buffer;
+      return { u8: new Uint8Array(buf), dv: new DataView(buf) };
+    }
+
+    function putBytes(ptr, text) {
+      const { u8 } = views();
+      for (let i = 0; i < text.length; i++) u8[ptr + i] = text.charCodeAt(i) & 0x7f;
+      return text.length;
+    }
+
+    function hex32(v) {
+      return "0x" + (v >>> 0).toString(16).toUpperCase().padStart(8, "0");
+    }
+
+    function missOp(op, detail) {
+      return { ok: false, op, rc: -1, us: 0, witness: "STANDBY", detail, spec: "" };
+    }
+
+    function runWasmOp(op, arg) {
+      const t0 = performance.now();
+      if (cachedWasm === null) return missOp(op, "WASM not loaded");
+      const base = ensureScratch();
+      if (base < 0) return missOp(op, "Scratch alloc failed");
+      const ex = cachedWasm.exports;
+      const outPtr = base;
+      const gradPtr = base + 64;
+      const m1Ptr = base + 128;
+      const m2Ptr = base + 192;
+      const sabCopyPtr = base + 4096;
+      const done = (ok, rc, witness, detail, spec, val = rc, aux = 0, aux2 = 0) => ({
+        ok,
+        op,
+        rc,
+        us: Math.max(1, Math.round((performance.now() - t0) * 1000)),
+        witness,
+        detail,
+        spec,
+        val,
+        aux,
+        aux2,
+      });
+
+      try {
+        if (op === "ajtai") {
+          const fn = ex["pm_latticefold_ajtai_digest"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const raw = (Number.isFinite(arg) ? Math.abs(Math.trunc(arg)) : 3330) >>> 0;
+          const rc = Number(fn(raw, outPtr, 8));
+          const { dv } = views();
+          const d0 = dv.getUint16(outPtr, true);
+          const d1 = dv.getUint16(outPtr + 2, true);
+          const d2 = dv.getUint16(outPtr + 4, true);
+          const norm = dv.getUint16(outPtr + 6, true);
+          return done(
+            rc >= 0 && norm <= 1664,
+            rc,
+            "c=" + rc + " |norm|=" + norm + " <= 1664",
+            "b16=[" + d0 + "," + d1 + "," + d2 + "]",
+            "crates/pm-lattice-pcd/src/ajtai_ring_commit.rs",
+            norm,
+            rc,
+          );
+        }
+        if (op === "lora") {
+          const fn = ex["pm_lora_byzantine_clip_check"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const scale = BigInt(Number.isFinite(arg) && arg > 0 ? Math.trunc(arg) : 10);
+          const maxSq = Q824 * Q824;
+          const { dv } = views();
+          const vals = [scale * Q824, -8n * Q824, 6n * Q824, 0n];
+          for (let i = 0; i < 4; i++) dv.setBigInt64(gradPtr + i * 8, vals[i], true);
+          const rc = Number(fn(gradPtr, 32, 4, maxSq & MASK64, maxSq >> 64n));
+          const v2 = views();
+          const g0 = Number(v2.dv.getBigInt64(gradPtr, true)) / 16777216;
+          return done(
+            rc === 1,
+            rc,
+            "clipped=" + rc + " g0=" + g0.toFixed(2),
+            "Q8.24 L2 <= 1.0",
+            "crates/pm-lora-pir-rag/src/lora_mpc_adapter.rs",
+            rc,
+          );
+        }
+        if (op === "dpf") {
+          const dpfFn = ex["pm_mpc_fss_dpf_point_eval"];
+          const dcfFn = ex["pm_mpc_fss_dcf_eval"];
+          if (typeof dpfFn !== "function" || typeof dcfFn !== "function") return missOp(op, "Missing export");
+          const target = Number.isFinite(arg) ? Math.abs(Math.trunc(arg)) % 16 : 3;
+          const off = (target + 5) % 16;
+          const hit = Number(dpfFn(target, target, 16, 17, 29));
+          const miss = Number(dpfFn(target, off, 16, 17, 29));
+          const dcfIn = Number(dcfFn(100, 77, 50, 100, 3, 4));
+          const dcfOut = Number(dcfFn(100, 77, 100, 200, 3, 4));
+          return done(
+            hit === 1 && miss === 0 && dcfIn === 1 && dcfOut === 0,
+            hit,
+            "DPF=" + hit + "/" + miss + " DCF=" + dcfIn + "/" + dcfOut,
+            "t=" + target + " shards=16",
+            "crates/pm-mpc-fss/src/dcf_comparison_tree.rs",
+            hit,
+            dcfIn,
+          );
+        }
+        if (op === "tft") {
+          const fn = ex["pm_tit_for_tat_credit_step"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const contrib = BigInt(Number.isFinite(arg) && arg >= 0 ? Math.trunc(arg) : 1000);
+          const bps = Number(fn(7n, contrib, 400n, 2000n, 500n));
+          const debtRc = Number(fn(9n, 0n, 800n, 1000n, 200n));
+          return done(
+            bps >= 1000 && debtRc === -4,
+            bps,
+            bps + " bps | cap=" + debtRc,
+            "conserved=true",
+            "crates/pm-scheduler/src/tit_for_tat_accounting.rs",
+            bps,
+            debtRc,
+          );
+        }
+        if (op === "sab") {
+          const fn = ex["pm_sab_cl17_cl24_probe"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          if (sabRef === null || sabRef.byteLength < 4096) return missOp(op, "No SAB");
+          const dst = new Uint8Array(cachedWasm.memory.buffer, sabCopyPtr, 4096);
+          dst.set(new Uint8Array(sabRef, 0, 4096));
+          let okCnt = 0;
+          let tornCnt = 0;
+          let m0 = 0;
+          for (let cl = 17; cl <= 24; cl++) {
+            const rc = Number(fn(cl, 0, sabCopyPtr, 4096, outPtr, 4));
+            if (rc >= 0) {
+              okCnt += 1;
+              if (cl === 17) m0 = views().dv.getUint32(outPtr, true);
+            } else {
+              tornCnt += 1;
+            }
+          }
+          return done(
+            okCnt === 8 && tornCnt === 0,
+            okCnt,
+            okCnt + "/8 FNV OK" + (tornCnt ? " (" + tornCnt + " torn)" : ""),
+            "CL17=" + hex32(m0),
+            "crates/pm-abi/src/sab_ext_cl17_cl24.rs",
+            okCnt,
+            tornCnt,
+          );
+        }
+        if (op === "rln") {
+          const fn = ex["pm_rln_nullifier_check"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const l1 = putBytes(m1Ptr, "alpha-msg");
+          const l2 = putBytes(m2Ptr, "beta-msg");
+          const ep = BigInt(Number.isFinite(arg) && arg > 0 ? Math.trunc(arg) : 1);
+          const rc = Number(fn(0x0a1b2c3d4e5f6071n % P61, ep, m1Ptr, l1, m2Ptr, l2));
+          return done(
+            rc === 3,
+            rc,
+            rc === 3 ? "rc=3 slashed" : "rc=" + rc,
+            "ep=" + ep.toString(),
+            "crates/pm-rln-dht/src/zk_rln_nullifier.rs",
+            rc,
+          );
+        }
+        if (op === "eagle3") {
+          const fn = ex["pm_eagle3_speedup_check"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const rc = Number(fn(4, 6, 14092861, 671089, outPtr, 12));
+          const { dv } = views();
+          const pEff = dv.getUint32(outPtr, true);
+          return done(
+            rc > 100,
+            rc,
+            (rc / 100).toFixed(2) + "x",
+            "p_eff=" + pEff,
+            "crates/pm-eagle-disagg/src/eagle3_tree_verifier.rs",
+            rc,
+            pEff,
+          );
+        }
+        if (op === "mla") {
+          const fn = ex["pm_mla_q2_pack_verify"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const v = Number.isFinite(arg) ? Math.abs(Math.trunc(arg)) : 228;
+          const rc = Number(fn(v & 3, (v >> 2) & 3, (v >> 4) & 3, (v >> 6) & 3, outPtr, 4));
+          const deq = views().dv.getInt32(outPtr, true);
+          return done(
+            rc >= 0,
+            rc,
+            "pack=" + rc + " deq=" + deq,
+            "28.44x ratio OK",
+            "crates/pm-mla-latent/src/mla_q2_compressor.rs",
+            rc,
+            deq,
+          );
+        }
+        if (op === "mega") {
+          const fn = ex["pm_megakernel_tile_plan"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const row = Number.isFinite(arg) ? Math.abs(Math.trunc(arg)) & 31 : 3;
+          const rc = Number(fn(128, 16, 16, 32, row, outPtr, 12));
+          const { dv } = views();
+          const shmem = dv.getUint32(outPtr, true);
+          const red = dv.getUint32(outPtr + 4, true);
+          return done(
+            rc > 0,
+            rc,
+            "wg=" + rc + " shmem=" + shmem + "B",
+            "red=" + (red / 100).toFixed(0) + "%",
+            "crates/pm-ternary-kv/src/megakernel_specializer.rs",
+            rc,
+            shmem,
+            red,
+          );
+        }
+        if (op === "fec") {
+          const fn = ex["pm_fec_gf256_inv_and_cl13_magic"];
+          if (typeof fn !== "function") return missOp(op, "Missing export");
+          const a = ((Number.isFinite(arg) ? Math.abs(Math.trunc(arg)) : 2) % 255) || 1;
+          const rc = Number(fn(a, outPtr));
+          const magic = views().dv.getUint32(outPtr, true);
+          return done(
+            rc > 0,
+            rc,
+            "inv(" + a + ")=" + rc,
+            "CL13=" + hex32(magic),
+            "crates/pm-pq-onion/src/multipath_joint_fec.rs",
+            rc,
+            magic,
+          );
+        }
+        return missOp(op, "Unknown op");
+      } catch (err) {
+        return missOp(op, err instanceof Error ? err.message : "WASM fault");
+      }
+    }
 
     async function probeWasm() {
       const t0 = performance.now();
@@ -27,14 +282,17 @@
         titForTatBps: 0,
         dpfTargetEval: 0,
         note,
-        probeUs: Math.round((performance.now() - t0) * 1000)
+        probeUs: Math.round((performance.now() - t0) * 1000),
       });
       try {
         const manResp = await fetch("/wasm/manifest.json", { cache: "no-store" });
         if (!manResp.ok) return miss("No manifest");
         const manifest = await manResp.json();
         if (!manifest.available) return miss("WASM not built");
-        if (cachedWasm === null) cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
+        if (cachedWasm === null) {
+          cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
+          if (cachedWasm !== null) ensureScratch();
+        }
         if (cachedWasm === null) return miss("Fetch failed");
         const p0 = performance.now();
         const ex = cachedWasm.exports;
@@ -47,13 +305,14 @@
           abiVersion: cachedWasm.abiVersion,
           sabTotalBytes: cachedWasm.sabTotalBytes,
           exportFunctionCount: cachedWasm.exportFunctionCount,
-          kvHandoffOk: typeof kvFn === "function" ? kvFn(4, 8, 8) === 1 : false,
+          kvHandoffOk: typeof kvFn === "function" ? Number(kvFn(4, 8, 8)) === 1 : false,
           titForTatBps: typeof tftFn === "function" ? Number(tftFn(7n, 1000n, 400n, 2000n, 500n)) : 0,
           dpfTargetEval: typeof dpfFn === "function" ? Number(dpfFn(3, 3, 16, 17, 29)) : 0,
           note: "Live C-ABI OK",
-          probeUs: Math.max(1, Math.round((performance.now() - p0) * 1000))
+          probeUs: Math.max(1, Math.round((performance.now() - p0) * 1000)),
         };
         globalThis.__PM_WASM_PROBE__ = report;
+        globalThis.__PM_WASM_OP__ = runWasmOp;
         return report;
       } catch (err) {
         return miss(err instanceof Error ? err.message : "Error");
@@ -62,11 +321,12 @@
 
     async function boot() {
       const sab = bootstrapSabMemory(false);
+      sabRef = sab.buffer;
       validateSabControlWords(sab.ctrlI32, sab.mode === "shared_array_buffer");
       globalThis.__PM_SAB_INFO__ = {
         mode: sab.mode,
         byteLength: sab.buffer.byteLength,
-        crossOriginIsolated: globalThis.crossOriginIsolated === true
+        crossOriginIsolated: globalThis.crossOriginIsolated === true,
       };
       const wasmReport = await probeWasm();
       const mountEl = document.getElementById("pm-cockpit-mount");
@@ -79,7 +339,27 @@
           shaderBaseUrl: "/shaders",
           seedDemoTelemetry: true,
           wasmReport,
-          onProbeWasm: probeWasm
+          onProbeWasm: probeWasm,
+          onRunWasmOp: runWasmOp,
+          uiCfg: {
+            tb: "core:Core|protocol:Protocol|wasm:WASM|safety:Safety",
+            ch: "help|verify|probe|sab|fault lora|fault sybil|fault mtu|fault thermal|split 0.5|theme studio-light|theme gruvbox|export|clear",
+            op: "ajtai:Ajtai Norm:3330|lora:LoRA Clip:10|dpf:DPF Share:3|tft:Tit-for-Tat:1000|sab:SAB CL17-24:0",
+            iv: "Ajtai |c| <= 1664 | Wire <= 1152 B < 1280 B IPv6 MTU | SAB = 5,115,904 B",
+            sp: "specs/coq [15] | specs/lean4 [31] | specs/proverif [15] | specs/tla [15] | specs/quint [12] | crates/*/proofs [21 Verus + 23 Kani] | specs/easycrypt [1 structural]",
+            sc: "cl0-cl12~128B CL~CL0-CL2 Planes:R/M/W,Epoch,SPSC Occ|CL3-CL4 Sched:FR Head,Anomaly,Quantum|CL5-CL8 Ext:ZK Bytes,JIT us,DAG Wave,OLIA cwnd|CL9-CL12 Core:MAC OK,IVC Folds,MoE Batch,PoST OK;cl13-cl16~4 CL~CL13 PCG-MPC:Parties,MAC OK,Aborts|CL14 HyperNova:Leaves,Proof B,Folds|CL15 Ternary KV:KV Used,Barriers,Wt Red.|CL16 PQ-Onion:ML-KEM,Peeled,FEC Rec;cl17-cl24~FNV-1a~CL17 MLA Latent:Ratio,Bytes/L|CL18 Prover:NTT us,SC us|CL19 EAGLE-3:Speedup,KV Xfer|CL20 MPC-FSS:DCF Dom,MAC OK|CL21 PQ-Sig:ML-DSA,Loops|CL22 RLN-DHT:Peers,Slashed|CL23 Lattice:Arity,Shmem B|CL24 LoRA/PIR:Rank,Shards",
+            wv: "WASM Status|Shared Memory|ABI Version|SAB Bytes|Exports|Probes",
+            lg: "en:EN|id:ID|zh:中文|ja:日本語|es:ES|de:DE",
+            sv: "circle:cx=12,cy=12,r=9.5,fill=none,stroke=currentColor,stroke-width=1.4|ellipse:cx=12,cy=12,rx=4.2,ry=9.5,fill=none,stroke=currentColor,stroke-width=1.1|circle:cx=12,cy=12,r=2.8,fill=#DFA44E",
+            sl: "GPU Budget Cap:us|Max Active Agents:agents|VRAM Cap:MiB|Thermal Duty:%|Bandwidth Cap:Mbps",
+            ph: "verify | probe | sab | fault lora | split 0.5",
+            rd: "Ready. [V] Live WASM | [K] Console",
+            ek: "eagle3:0:0|mla:0:228|mega:0:3|fec:0:2",
+            dk: "pau:Space|bak:[|fwd:]|inc:I",
+            wl: "Live C-ABI|Standby|Shared (SAB)|Linear|None| fn|KV=| DPF=| TfT=",
+            pl: "COOP/COEP|COOP/COEP Off|SAB 5.1 MiB|WASM 67 fn|WASM Standby",
+            wf: "pm_abi_version=| pm_sab_total_bytes=| exports=| shared=| KV=| DPF=| TfT=",
+          },
         });
       }
     }

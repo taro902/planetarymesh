@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WASM invariants, and interactive controls", async ({ page }) => {
+test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM triggers, and interactive controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const badHttp: string[] = [];
@@ -76,8 +76,12 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
     const headerText = document.querySelector(".pm-header")?.textContent ?? "";
     const pillsText = document.querySelector(".pm-pills")?.textContent ?? "";
     const pillCount = document.querySelectorAll(".pm-pills > *").length;
-    const deckText = document.querySelector("[data-pm-deck='flight-recorder']")?.textContent ?? "";
+    const deck = document.querySelector("[data-pm-deck='flight-recorder']");
+    const deckText = deck?.textContent ?? "";
+    const deckBottom = deck?.getBoundingClientRect().bottom ?? 9999;
+    const docScrollH = document.documentElement.scrollHeight;
     const rootEl = document.querySelector("[data-pm-cockpit='v2']");
+    const fnvText = document.querySelector("[data-pm-fnv='live']")?.textContent ?? "";
 
     return {
       isolated: globalThis.crossOriginIsolated === true,
@@ -91,8 +95,12 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
       hasCl0: document.querySelector("[data-pm-section='cl0-cl12']") !== null,
       hasCl13: document.querySelector("[data-pm-section='cl13-cl16']") !== null,
       hasCl17: document.querySelector("[data-pm-section='cl17-cl24']") !== null,
+      hasSafety: document.querySelector("[data-pm-section='safety']") !== null,
       fnvBadges: document.querySelector("[data-pm-section='cl17-cl24']")?.textContent?.includes("FNV OK") ?? false,
       rawLeak: deckText.includes("sub=") || deckText.includes("sev="),
+      deckBottom,
+      docScrollH,
+      fnvText,
       headerText,
       pillsText,
       pillCount,
@@ -113,10 +121,14 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
   expect(result.hasCl0).toBe(true);
   expect(result.hasCl13).toBe(true);
   expect(result.hasCl17).toBe(true);
+  expect(result.hasSafety).toBe(true);
   expect(result.fnvBadges).toBe(true);
   expect(result.rawLeak).toBe(false);
+  expect(result.deckBottom).toBeLessThanOrEqual(900.5);
+  expect(result.docScrollH).toBeLessThanOrEqual(901);
+  expect(result.fnvText).toContain("FNV64=");
   expect(result.theme).toBe("studio-dark");
-  expect(result.bodyBg).toBe("rgb(15, 16, 20)");
+  expect(result.bodyBg).toBe("rgb(12, 13, 16)");
 
   expect(result.headerText).not.toContain("PII-Free");
   expect(result.headerText).not.toContain("3D / ASCII Instrument");
@@ -127,12 +139,24 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
   expect(result.pillsText).toContain("SAB 5.1 MiB");
   expect(result.pillsText).toContain("WASM");
 
+  await page.locator("[data-pm-tab='protocol']").click();
+  await expect(page.locator("[data-pm-section='cl13-cl16']")).toBeVisible();
+  await expect(page.locator("[data-pm-section='cl17-cl24']")).toBeVisible();
+  await expect(page.locator("[data-pm-section='cl17-cl24']")).toContainText("FNV OK");
+
+  await page.locator("[data-pm-tab='safety']").click();
+  await expect(page.locator("[data-pm-section='safety']")).toBeVisible();
+
   const manifest = await page.evaluate(async () => {
     const r = await fetch("/wasm/manifest.json");
     return (await r.json()) as { available: boolean };
   });
   const gProc = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process;
   const checkWasm = manifest.available || gProc?.env?.["GITHUB_ACTIONS"] !== "true";
+
+  await page.locator("[data-pm-tab='wasm']").click();
+  const wasmStrip = page.locator("[data-pm-wasm-strip='live']");
+  await expect(wasmStrip).toBeVisible();
   if (checkWasm) {
     expect(result.wasmProbe).not.toBeNull();
     expect(result.wasmProbe?.loaded).toBe(true);
@@ -140,11 +164,24 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
     expect(result.wasmProbe?.abiVersion).toBe(1);
     expect(result.wasmProbe?.sabTotalBytes).toBe(5115904);
     expect(result.wasmProbe?.exportFunctionCount).toBe(67);
-    await page.getByRole("button", { name: "Probe WASM" }).click();
+    await expect(wasmStrip).toContainText("Shared (SAB)");
+    await expect(wasmStrip).toContainText("67 fn");
+    await page.locator("[data-pm-verify-btn='1']").click();
+    await page.waitForTimeout(200);
+    await expect(wasmStrip).toContainText("<= 1664");
+    await expect(wasmStrip).toContainText("8/8 FNV OK");
+    await expect(wasmStrip).toContainText("PASS");
+    await page.getByRole("button", { name: "Ajtai Norm" }).click();
+    await page.getByRole("button", { name: "LoRA Clip" }).click();
+    await page.getByRole("button", { name: "DPF Share" }).click();
+    await page.getByRole("button", { name: "Tit-for-Tat" }).click();
+    await page.getByRole("button", { name: "SAB CL17-24" }).click();
     await page.waitForTimeout(150);
-    await expect(page.locator("[data-pm-wasm-strip='live']")).toContainText("Shared (SAB)");
-    await expect(page.locator("[data-pm-wasm-strip='live']")).toContainText("67 fn");
+    await expect(wasmStrip).toContainText("8/8 FNV OK");
   }
+
+  await page.locator("[data-pm-tab='core']").click();
+  await expect(page.locator("[data-pm-section='cl0-cl12']")).toBeVisible();
 
   const measureCanvas = async (): Promise<number> => page.evaluate(() => {
     const canvas = document.querySelector("[data-pm-canvas='active']") as HTMLCanvasElement | null;
@@ -174,20 +211,9 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
     expect(await measureCanvas()).toBeGreaterThan(40);
   }
 
-  await page.locator("[data-pm-verify-btn='1']").click();
+  await page.keyboard.press("k");
   await expect(page.locator("[data-pm-console='drawer']")).toBeVisible();
   const conLog = page.locator("[data-pm-console-log='output']");
-  await expect(conLog).toContainText("FNV");
-  await expect(conLog).toContainText("1664");
-  await expect(conLog).toContainText("1152");
-  await expect(conLog).toContainText("specs/coq");
-  if (checkWasm) {
-    await expect(conLog).toContainText("pm_abi_version=1");
-    await expect(conLog).toContainText("5115904");
-    await expect(conLog).toContainText("exports=67");
-    await expect(conLog).toContainText("KV=OK");
-  }
-
   const cmdInput = page.locator("input[aria-label='WASM Console Command']");
   if (checkWasm) {
     await cmdInput.fill("probe");
@@ -208,10 +234,19 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
   await expect(page.locator("[data-render-mode='split']")).toHaveAttribute("data-active", "true");
   await cmdInput.fill("verify");
   await cmdInput.press("Enter");
+  await expect(conLog).toContainText("1664");
+  await expect(conLog).toContainText("1152");
   await expect(conLog).toContainText("specs/coq");
+  if (checkWasm) {
+    await expect(conLog).toContainText("exports=67");
+    await expect(conLog).toContainText("KV=OK");
+  }
   await cmdInput.fill("clear");
   await cmdInput.press("Enter");
   await cmdInput.press("Escape");
+
+  await page.keyboard.press("k");
+  await expect(page.locator("[data-pm-console='drawer']")).toBeHidden();
 
   await page.keyboard.press("2");
   await expect(page.locator("[data-lens='1']")).toHaveAttribute("data-active", "true");
@@ -220,44 +255,44 @@ test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WA
   await page.keyboard.press("a");
   await expect(page.locator("[data-render-mode='ascii']")).toHaveAttribute("data-active", "true");
   await page.keyboard.press("f");
-  await page.getByRole("button", { name: ">_ Console" }).click();
-  await expect(page.locator("[data-pm-console='drawer']")).toBeHidden();
   await page.keyboard.press("v");
-  await expect(page.locator("[data-pm-console='drawer']")).toBeVisible();
-  await expect(conLog).toContainText("1664");
-  await page.getByRole("button", { name: ">_ Console" }).click();
-  await expect(page.locator("[data-pm-console='drawer']")).toBeHidden();
+  await expect(page.locator("[data-pm-tab='wasm']")).toHaveAttribute("data-active", "true");
+  await expect(wasmStrip).toBeVisible();
+  if (checkWasm) {
+    await expect(wasmStrip).toContainText("8/8 FNV OK");
+  }
 
-  await page.getByRole("button", { name: "Inject Fault" }).click();
-  await page.getByRole("button", { name: "Prev Incident" }).click();
-  await page.getByRole("button", { name: "Step -1 Frame" }).click();
-  await page.getByRole("button", { name: "Step +1 Frame" }).click();
+  await page.getByRole("button", { name: "Fault" }).click();
+  await page.getByRole("button", { name: "Prev Inc" }).click();
+  await page.getByRole("button", { name: "Step -1" }).click();
+  await page.getByRole("button", { name: "Step +1" }).click();
   await page.locator("input[aria-label='Flight Recorder Slot']").fill("42");
 
-  await page.getByRole("button", { name: "Export Forensic JSON" }).click();
-  await page.waitForTimeout(350);
+  await expect(page.locator("[data-pm-fnv='live']")).toContainText("FNV64=");
+  await page.getByRole("button", { name: "Export JSON" }).click();
+  await page.waitForTimeout(300);
   await expect(page.locator("[data-pm-toast='export']")).toBeVisible();
-  await expect(page.locator("[data-pm-toast='export']")).toContainText("FNV64=");
+  await expect(page.locator("[data-pm-fnv='live']")).toContainText("FNV64=");
 
   const langSel = page.locator("select[aria-label='Language']");
   await langSel.selectOption("id");
   await expect(page.getByRole("button", { name: "Lanjutkan" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mundur 1 Frame" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Maju 1 Frame" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Insiden Sebelumnya" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ekspor JSON Forensik" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Verifikasi" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Mundur 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Maju 1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Insiden" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ekspor JSON" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Uji Invarian" })).toBeVisible();
   await langSel.blur();
 
   await page.keyboard.press("t");
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "studio-light");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(245, 246, 248)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(246, 247, 249)");
   await page.keyboard.press("t");
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "gruvbox");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(29, 32, 33)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(28, 30, 31)");
   await page.keyboard.press("t");
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "studio-dark");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(15, 16, 20)");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(12, 13, 16)");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

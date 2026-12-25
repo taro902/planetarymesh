@@ -200,7 +200,7 @@ impl LoraAdapterState {
             self.config.in_dim,
             &self.frozen_base_lut,
         );
-        if expected != self.frozen_base_digest {
+        if !crate::opfs_dpf_pir_rag::ct_eq_32(&expected, &self.frozen_base_digest) {
             return Err(LoraPirError::BaseWeightDigestMismatch);
         }
         Ok(())
@@ -360,12 +360,9 @@ fn isqrt_u128(n: u128) -> u128 {
     let mut res = 0u128;
     while bit != 0 {
         let trial = res + bit;
-        if rem >= trial {
-            rem -= trial;
-            res = (res >> 1) + bit;
-        } else {
-            res >>= 1;
-        }
+        let take = 0u128.wrapping_sub(u128::from(rem >= trial));
+        rem = rem.wrapping_sub(trial & take);
+        res = (res >> 1) | (bit & take);
         bit >>= 2;
     }
     res
@@ -398,7 +395,8 @@ pub fn byzantine_clip_l2_q824(
             .ok_or(LoraPirError::ArithmeticOverflow)?
             / norm_ceil;
         let mag_i64 = i64::try_from(scaled).map_err(|_| LoraPirError::ArithmeticOverflow)?;
-        *slot = if *slot < 0 { -mag_i64 } else { mag_i64 };
+        let neg_mask = 0i64.wrapping_sub((*slot >> 63) & 1);
+        *slot = (mag_i64 ^ neg_mask).wrapping_sub(neg_mask);
     }
     Ok(true)
 }
@@ -474,7 +472,8 @@ pub fn aggregate_and_apply_mpc_epoch(
         .checked_add(1)
         .ok_or(LoraPirError::ArithmeticOverflow)?;
     state.verify_base_integrity()?;
-    let preserved = state.frozen_base_digest == digest_before;
+    let preserved =
+        crate::opfs_dpf_pir_rag::ct_eq_32(&state.frozen_base_digest, &digest_before);
     if !preserved {
         return Err(LoraPirError::BaseWeightDigestMismatch);
     }

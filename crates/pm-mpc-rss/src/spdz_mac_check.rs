@@ -72,6 +72,17 @@ pub fn prepare_coinflip_commit(
     )
 }
 
+#[inline]
+pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    let mut i = 0usize;
+    while i < 32 {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
+    core::hint::black_box(diff) == 0
+}
+
 pub fn verify_coinflip_and_derive_seed(
     session_id: u64,
     check_seq: u64,
@@ -92,7 +103,7 @@ pub fn verify_coinflip_and_derive_seed(
             return Err(MpcRssError::InvalidPartyId);
         }
         let expected = commit_coinflip_seed(session_id, check_seq, *party, &o.seed);
-        if expected != c.commitment {
+        if !ct_eq_32(&expected, &c.commitment) {
             return Err(MpcRssError::CommitmentMismatch { party: *party });
         }
         seeds[idx] = o.seed;
@@ -221,12 +232,12 @@ pub fn verify_spdz_mac_check(
             o.sigma_hat,
             &o.blinding_nonce,
         );
-        if expected != c.commitment {
+        if !ct_eq_32(&expected, &c.commitment) {
             return Err(MpcRssError::CommitmentMismatch { party: *party });
         }
         sum = sum.add(o.sigma_hat);
     }
-    if !sum.is_zero() {
+    if core::hint::black_box(sum.c0.raw() | sum.c1.raw()) != 0 {
         return Err(MpcRssError::SpdzMacForgeryDetected);
     }
     Ok(())

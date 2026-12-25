@@ -38,11 +38,9 @@ impl Fp61 {
 
     pub const fn from_i64(v: i64) -> Self {
         let mag = Self::from_u64_reduced(v.unsigned_abs());
-        if v < 0 {
-            mag.neg()
-        } else {
-            mag
-        }
+        let neg = mag.neg();
+        let mask = 0u64.wrapping_sub(((v >> 63) & 1) as u64);
+        Self((mag.0 & !mask) | (neg.0 & mask))
     }
 
     pub const fn to_signed_centered(self) -> i64 {
@@ -74,8 +72,8 @@ impl Fp61 {
     }
 
     pub const fn neg(self) -> Self {
-        let s = P61 - self.0;
-        Self((s + ((s + 1) >> 61)) & P61)
+        let non_zero_mask = 0u64.wrapping_sub((self.0 != 0) as u64);
+        Self((P61 - self.0) & non_zero_mask)
     }
 
     pub const fn mul(self, rhs: Self) -> Self {
@@ -176,7 +174,7 @@ impl Fp61Ext2 {
     }
 
     pub const fn is_zero(self) -> bool {
-        self.c0.is_zero() && self.c1.is_zero()
+        (self.c0.raw() | self.c1.raw()) == 0
     }
 
     pub const fn add(self, rhs: Self) -> Self {

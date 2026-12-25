@@ -307,7 +307,9 @@ pub fn verify_and_open_spdz(
 ) -> Result<u64, MpcFssError> {
     let val = fp61_add(s0.value_share, s1.value_share);
     let total_mac = s0.mac_share.add(s1.mac_share);
-    if total_mac != mac_key.scale_fp(val) {
+    let expected_mac = mac_key.scale_fp(val);
+    let mac_diff = (total_mac.c0 ^ expected_mac.c0) | (total_mac.c1 ^ expected_mac.c1);
+    if core::hint::black_box(mac_diff) != 0 {
         return Err(MpcFssError::SpdzMacVerificationFailed);
     }
     Ok(val)

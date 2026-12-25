@@ -108,6 +108,20 @@ fn fnv1a_bytes(bytes: &[u8]) -> u32 {
     hash
 }
 
+#[inline]
+pub fn ct_eq_bytes(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    let mut i = 0usize;
+    while i < a.len() {
+        diff |= a[i] ^ b[i];
+        i += 1;
+    }
+    core::hint::black_box(diff) == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConsensusVoteQuorum {
     pub epoch_id: u64,
@@ -228,7 +242,9 @@ pub fn reassemble_pq_signature_from_wire(
             frame[16], frame[17], frame[18], frame[19], frame[20], frame[21], frame[22], frame[23],
         ]);
         let crc = u32::from_be_bytes([frame[24], frame[25], frame[26], frame[27]]);
-        if sid != expected_session || crc != fnv1a_bytes(&frame[0..24]) {
+        let crc_expected = fnv1a_bytes(&frame[0..24]);
+        let hdr_diff = (sid ^ expected_session) | u64::from(crc ^ crc_expected);
+        if core::hint::black_box(hdr_diff) != 0 {
             return Err(PqSigMixnetError::InvalidWireHeader);
         }
 

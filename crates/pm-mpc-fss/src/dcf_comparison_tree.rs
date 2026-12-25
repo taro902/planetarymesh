@@ -72,19 +72,52 @@ impl Fp61Ext2 {
     }
 }
 
+#[inline]
+pub fn ct_mask_u64(bit: u8) -> u64 {
+    core::hint::black_box(0u64.wrapping_sub(u64::from(bit & 1)))
+}
+
+#[inline]
+pub fn ct_select_u64(bit: u8, when_zero: u64, when_one: u64) -> u64 {
+    let mask = ct_mask_u64(bit);
+    (when_zero & !mask) | (when_one & mask)
+}
+
+#[inline]
+pub fn ct_select_u32(bit: u8, when_zero: u32, when_one: u32) -> u32 {
+    let mask = ct_mask_u64(bit) as u32;
+    (when_zero & !mask) | (when_one & mask)
+}
+
+#[inline]
+pub fn ct_select_u8(bit: u8, when_zero: u8, when_one: u8) -> u8 {
+    let mask = ct_mask_u64(bit) as u8;
+    (when_zero & !mask) | (when_one & mask)
+}
+
+#[inline]
+pub fn ct_select_seed4(bit: u8, when_zero: [u32; 4], when_one: [u32; 4]) -> [u32; 4] {
+    let mask = ct_mask_u64(bit) as u32;
+    let nmask = !mask;
+    [
+        (when_zero[0] & nmask) | (when_one[0] & mask),
+        (when_zero[1] & nmask) | (when_one[1] & mask),
+        (when_zero[2] & nmask) | (when_one[2] & mask),
+        (when_zero[3] & nmask) | (when_one[3] & mask),
+    ]
+}
+
 pub const fn fp61_add(a: u64, b: u64) -> u64 {
     let s = (a % P61) + (b % P61);
     let folded = (s & P61) + (s >> 61);
-    if folded >= P61 {
-        folded - P61
-    } else {
-        folded
-    }
+    let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
+    folded - (P61 & sub_mask)
 }
 
 pub const fn fp61_neg(a: u64) -> u64 {
     let r = a % P61;
-    if r == 0 { 0 } else { P61 - r }
+    let non_zero_mask = 0u64.wrapping_sub((r != 0) as u64);
+    (P61 - r) & non_zero_mask
 }
 
 pub const fn fp61_sub(a: u64, b: u64) -> u64 {
@@ -97,19 +130,15 @@ pub const fn fp61_mul(a: u64, b: u64) -> u64 {
     let hi = (prod >> 61) as u64;
     let s = lo + hi;
     let folded = (s & P61) + (s >> 61);
-    if folded >= P61 {
-        folded - P61
-    } else {
-        folded
-    }
+    let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
+    folded - (P61 & sub_mask)
 }
 
 pub const fn fp61_signed(sign_bit: u8, val: u64) -> u64 {
-    if (sign_bit & 1) == 0 {
-        val % P61
-    } else {
-        fp61_neg(val)
-    }
+    let pos = val % P61;
+    let neg = fp61_neg(pos);
+    let mask = 0u64.wrapping_sub((sign_bit & 1) as u64);
+    (pos & !mask) | (neg & mask)
 }
 
 fn b3_g(va: u32, vb: u32, vc: u32, vd: u32, mx: u32, my: u32) -> (u32, u32, u32, u32) {
@@ -267,6 +296,15 @@ pub struct AuthenticatedDcfKey {
     pub mac_c1_key: DcfKey,
 }
 
+#[inline]
+fn ct_select_branch(bit: u8, when_zero: PrgBranch, when_one: PrgBranch) -> PrgBranch {
+    PrgBranch {
+        seed: ct_select_seed4(bit, when_zero.seed, when_one.seed),
+        ctrl: ct_select_u8(bit, when_zero.ctrl, when_one.ctrl),
+        val: ct_select_u64(bit, when_zero.val, when_one.val),
+    }
+}
+
 pub fn dcf_gen(
     alpha: u16,
     beta: u64,
@@ -298,11 +336,11 @@ pub fn dcf_gen(
         let (l0, r0) = prg_expand_128(s0);
         let (l1, r1) = prg_expand_128(s1);
 
-        let (k0, k1, lose0, lose1, target_lose) = if alpha_bit == 1 {
-            (r0, r1, l0, l1, beta)
-        } else {
-            (l0, l1, r0, r1, 0)
-        };
+        let k0 = ct_select_branch(alpha_bit, l0, r0);
+        let k1 = ct_select_branch(alpha_bit, l1, r1);
+        let lose0 = ct_select_branch(alpha_bit, r0, l0);
+        let lose1 = ct_select_branch(alpha_bit, r1, l1);
+        let target_lose = ct_select_u64(alpha_bit, 0, beta);
 
         let s_cw = xor_seed(lose0.seed, lose1.seed);
         let diff = fp61_add(
@@ -324,9 +362,9 @@ pub fn dcf_gen(
             t_cw_r,
         };
 
-        let t_cw_keep = if alpha_bit == 1 { t_cw_r } else { t_cw_l };
-        s0 = if t0 == 1 { xor_seed(k0.seed, s_cw) } else { k0.seed };
-        s1 = if t1 == 1 { xor_seed(k1.seed, s_cw) } else { k1.seed };
+        let t_cw_keep = ct_select_u8(alpha_bit, t_cw_l, t_cw_r);
+        s0 = ct_select_seed4(t0, k0.seed, xor_seed(k0.seed, s_cw));
+        s1 = ct_select_seed4(t1, k1.seed, xor_seed(k1.seed, s_cw));
         t0 = k0.ctrl ^ (t0 & t_cw_keep);
         t1 = k1.ctrl ^ (t1 & t_cw_keep);
     }
@@ -369,31 +407,16 @@ pub fn dcf_eval(key: &DcfKey, x: u16) -> Result<u64, MpcFssError> {
         let shift = DCF_DEPTH - 1 - level;
         let x_bit = ((x >> shift) & 1) as u8;
         let (l, r) = prg_expand_128(s);
-        let (branch, t_cw) = if x_bit == 0 {
-            (l, cw.t_cw_l)
-        } else {
-            (r, cw.t_cw_r)
-        };
-        let term = if t == 1 {
-            fp61_add(branch.val, cw.v_cw)
-        } else {
-            branch.val
-        };
+        let branch = ct_select_branch(x_bit, l, r);
+        let t_cw = ct_select_u8(x_bit, cw.t_cw_l, cw.t_cw_r);
+        let term = ct_select_u64(t, branch.val, fp61_add(branch.val, cw.v_cw));
         v_acc = fp61_add(v_acc, fp61_signed(key.party, term));
-        s = if t == 1 {
-            xor_seed(branch.seed, cw.s_cw)
-        } else {
-            branch.seed
-        };
+        s = ct_select_seed4(t, branch.seed, xor_seed(branch.seed, cw.s_cw));
         t = branch.ctrl ^ (t & t_cw);
     }
 
     let leaf = convert_leaf_fp61(s);
-    let final_term = if t == 1 {
-        fp61_add(leaf, key.cw_final)
-    } else {
-        leaf
-    };
+    let final_term = ct_select_u64(t, leaf, fp61_add(leaf, key.cw_final));
     Ok(fp61_add(v_acc, fp61_signed(key.party, final_term)))
 }
 

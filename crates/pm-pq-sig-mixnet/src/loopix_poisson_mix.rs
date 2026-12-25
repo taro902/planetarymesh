@@ -194,7 +194,7 @@ pub fn decode_loopix_wire_frame(
         frame[16], frame[17], frame[18], frame[19], frame[20], frame[21], frame[22], frame[23],
     ]);
     let crc = u32::from_be_bytes([frame[24], frame[25], frame[26], frame[27]]);
-    if crc != fnv1a_bytes(&frame[0..24]) {
+    if core::hint::black_box(crc ^ fnv1a_bytes(&frame[0..24])) != 0 {
         return Err(PqSigMixnetError::InvalidWireHeader);
     }
 

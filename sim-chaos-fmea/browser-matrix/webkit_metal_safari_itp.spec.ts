@@ -79,7 +79,7 @@ test("webkit WebCrypto non-extractable identity, WebLock lease, and live cockpit
   expect(check.opfsWireSymbols).toBe(256);
   expect(check.uniqueRgbColors).toBeGreaterThan(40);
   expect(check.theme).toBe("studio-dark");
-  expect(check.bodyBg).toBe("rgb(15, 16, 20)");
+  expect(check.bodyBg).toBe("rgb(12, 13, 16)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

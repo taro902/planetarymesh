@@ -1,6 +1,8 @@
 use alloc::vec::Vec;
 
-use crate::dcf_comparison_tree::{P61, blake3_xof64, fp61_add, fp61_mul};
+use crate::dcf_comparison_tree::{
+    P61, blake3_xof64, ct_select_seed4, ct_select_u64, fp61_add, fp61_mul,
+};
 use crate::{
     IPV6_MIN_MTU_BYTES, MpcFssError, WIRE_HEADER_BYTES, WIRE_KIND_EXTENSION,
     WIRE_MAX_FRAME_BYTES, WIRE_MAX_PAYLOAD_BYTES, WIRE_SUBKIND_FSS_SILENT_OT,
@@ -56,11 +58,7 @@ pub fn generate_base_cot_pair(
     choice_bit: u8,
 ) -> BaseCorrelatedOt {
     let bit = choice_bit & 1;
-    let t_receiver = if bit == 1 {
-        xor128(q_sender, sender_delta)
-    } else {
-        q_sender
-    };
+    let t_receiver = ct_select_seed4(bit, q_sender, xor128(q_sender, sender_delta));
     BaseCorrelatedOt {
         q_sender,
         choice_bit: bit,
@@ -135,27 +133,26 @@ pub fn compute_kos_audit_digest(
     let mut chk_q_lo: u64 = 0;
     let mut chk_t_lo: u64 = 0;
     let mut chk_c_delta_lo: u64 = 0;
+    let mut audit_diff: u32 = 0;
 
     for i in 0..sender_qs.len() {
         let q_i = sender_qs[i];
         let t_i = receiver_ts[i];
         let c_i = receiver_choices[i] & 1;
-        let expected_t = if c_i == 1 {
-            xor128(q_i, sender_delta)
-        } else {
-            q_i
-        };
-        if t_i != expected_t {
-            return Err(MpcFssError::SilentOtAuditFailed);
-        }
+        let expected_t = ct_select_seed4(c_i, q_i, xor128(q_i, sender_delta));
+        audit_diff |= (t_i[0] ^ expected_t[0])
+            | (t_i[1] ^ expected_t[1])
+            | (t_i[2] ^ expected_t[2])
+            | (t_i[3] ^ expected_t[3]);
         let chi = ((i as u64).wrapping_mul(0x9E37_79B9) ^ transcript_nonce) % P61;
         let q_fp = (u64::from(q_i[0]) | (u64::from(q_i[1]) << 32)) % P61;
         let t_fp = (u64::from(t_i[0]) | (u64::from(t_i[1]) << 32)) % P61;
         chk_q_lo = fp61_add(chk_q_lo, fp61_mul(chi, q_fp));
         chk_t_lo = fp61_add(chk_t_lo, fp61_mul(chi, t_fp));
-        if c_i == 1 {
-            chk_c_delta_lo = fp61_add(chk_c_delta_lo, chi);
-        }
+        chk_c_delta_lo = ct_select_u64(c_i, chk_c_delta_lo, fp61_add(chk_c_delta_lo, chi));
+    }
+    if core::hint::black_box(audit_diff) != 0 {
+        return Err(MpcFssError::SilentOtAuditFailed);
     }
 
     let mut block = [0u32; 16];

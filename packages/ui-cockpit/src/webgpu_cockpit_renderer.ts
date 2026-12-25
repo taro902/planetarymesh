@@ -34,11 +34,11 @@ type Sc = { l: N8[]; q: Q14[]; p: number[][]; t: LB[]; gR: number; gX: number; g
 const M = Math, PI = M.PI, T = PI * 2, P = projectPoint, mn = M.min, mx = M.max, sn = M.sin, cs = M.cos, flr = M.floor, rnd = M.round, hyp = M.hypot;
 const cl = (v: number, a = 0, b = 1): number => (Number.isFinite(v) ? mx(a, mn(b, v)) : a);
 const rd = (d: number): number => (d * PI) / 180;
-const nTh = (t: CockpitTheme | StudioTheme): StudioTheme => (t === "studio-light" || t === "neo-paper" ? "studio-light" : t === "gruvbox" ? t : "studio-dark");
+const nTh = (t: CockpitTheme | StudioTheme): StudioTheme => (t === "studio-light" || t === "neo-paper" ? "studio-light" : t === "gruvbox" || (t as string) === "warm-charcoal" ? "gruvbox" : "studio-dark");
 const PL: Record<StudioTheme, string[]> = {
-  "studio-dark": "#ECEEF2|#8C919F|#1B1F29|#2A2F3D|#050608|#E5A54B|#5E9BFF|#3A4254|#E5A54B|#3FBF7F|#E5534B|#14171E|#0A0B0E|#2E5947|#152236|#455068".split("|"),
-  "studio-light": "#14161B|#5C6270|#D8DCE4|#C5CBD6|#14161B|#B87518|#2563EB|#8E9BB2|#B87518|#1E8E5A|#C93B2B|#FFFFFF|#ECEEF2|#7BA693|#BDD0E8|#7F8A9E".split("|"),
-  gruvbox: "#EBDBB2|#A89984|#26292B|#3C3836|#0B0D0E|#FABD2F|#83A598|#504945|#FE8019|#B8BB26|#FB4934|#232424|#141617|#4B5E42|#203036|#665C54".split("|"),
+  "studio-dark": "#ECEEF2|#8C919F|#1A1D24|#22252E|#050608|#DFA44E|#5A93F8|#353D4E|#DFA44E|#39B578|#E0524B|#13151A|#090A0D|#2B5443|#131F32|#404A60".split("|"),
+  "studio-light": "#14161B|#5C6270|#DFE2EA|#C8CDD8|#14161B|#B47114|#2563EB|#8E9BB2|#B47114|#1E8E5A|#C93B2B|#FFFFFF|#ECEEF2|#7BA693|#BDD0E8|#7F8A9E".split("|"),
+  gruvbox: "#E7E2D5|#9E988D|#2B2E30|#34373A|#0B0D0E|#DFA44E|#789EC4|#484B4E|#E89248|#66B07B|#E0524B|#242628|#151718|#465B4B|#1F2D33|#5C5E5C".split("|"),
 };
 const PP: [number, number, string][] = [[38,-122,"SFO"],[41,-74,"NYC"],[52,0,"LON"],[50,9,"FRA"],[36,140,"TYO"],[1,104,"SIN"],[-34,151,"SYD"],[-24,-47,"GRU"],[-26,28,"JNB"],[19,73,"BOM"],[38,127,"ICN"],[52,5,"AMS"],[47,9,"ZRH"],[44,-79,"YYZ"],[39,-78,"IAD"],[30,31,"CAI"]];
 const LC = "L1 POINCARE|L2 EARTH|L3 LATTICE|L4 SAB-5.1M|L5 CHAOS-8CH".split("|");

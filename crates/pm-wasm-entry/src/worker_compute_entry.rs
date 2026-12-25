@@ -216,14 +216,18 @@ mod tests {
 
     #[test]
     fn compute_entry_reads_unaligned_golden_vector() {
+        let _guard = crate::COMPUTE_RT_TEST_GUARD.lock();
         let buf = [0u8; GOLDEN_OUTPUT_WORDS * 4 + 4];
         let ptr = unsafe { buf.as_ptr().add(1).cast::<u32>() };
         let _ = unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS) };
         assert_eq!(unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS - 1) }, 0);
+        let expected = pm_profiler::compute_expected_golden_words();
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(expected.as_ptr(), GOLDEN_OUTPUT_WORDS) }, 1);
     }
 
     #[test]
     fn prop_compute_exports_adversarial_c_abi_bounds() {
+        let _guard = crate::COMPUTE_RT_TEST_GUARD.lock();
         assert_eq!(pm_compute_init(0, 0), 1);
         assert_eq!(pm_compute_init(u32::MAX, usize::MAX), 1);
         let _ = unsafe { pm_compute_step_thermal(core::ptr::null_mut(), 0, f32::NAN, f32::INFINITY) };

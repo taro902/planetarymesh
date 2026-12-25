@@ -9,6 +9,9 @@ pub mod mpc_and_routing_exports;
 pub mod inference_and_pcd_exports;
 pub mod protocol_and_accounting_exports;
 
+#[cfg(test)]
+mod e2e_pipeline_tests;
+
 use core::cell::UnsafeCell;
 use core::ops::{Deref, DerefMut};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -163,6 +166,12 @@ pub unsafe extern "C" fn pm_sab_get_plane_state(sab_ptr: *const u8, sab_len: usi
     };
     ctrl.header.plane_state_word.load(Ordering::Acquire)
 }
+
+#[cfg(test)]
+pub(crate) static COMPUTE_RT_TEST_GUARD: SpinLock<()> = SpinLock::new(());
+
+#[cfg(test)]
+pub(crate) static RENDER_RT_TEST_GUARD: SpinLock<()> = SpinLock::new(());
 
 #[cfg(test)]
 mod tests {
