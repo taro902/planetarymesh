@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="285" viewBox="0 0 1200 285" role="img" aria-label="Seven-prover formal verification distribution across 132 verified proof files">
+  <text x="40" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">Lean 4</text>
+  <rect x="195" y="22" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="22" width="558" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="32" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">31</text>
+  <text x="895" y="32" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">core-only · 0 sorry</text>
+  <text x="40" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">Kani + CBMC</text>
+  <rect x="195" y="54" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="54" width="414" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="64" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">23</text>
+  <text x="895" y="64" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">98 harnesses · 0 assume</text>
+  <text x="40" y="96" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">Verus + Z3</text>
+  <rect x="195" y="86" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="86" width="378" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="96" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">21</text>
+  <text x="895" y="96" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">441 verified items</text>
+  <text x="40" y="128" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">Coq 8.16.1</text>
+  <rect x="195" y="118" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="118" width="270" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="128" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">15</text>
+  <text x="895" y="128" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">0 Admitted</text>
+  <text x="40" y="160" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">ProVerif</text>
+  <rect x="195" y="150" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="150" width="270" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="160" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">15</text>
+  <text x="895" y="160" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">0 falsified</text>
+  <text x="40" y="192" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">TLA+</text>
+  <rect x="195" y="182" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="182" width="270" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="192" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">15</text>
+  <text x="895" y="192" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">0 deadlocks</text>
+  <text x="40" y="224" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#1F2328">Quint</text>
+  <rect x="195" y="214" width="630" height="10" rx="5" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="0.75"/>
+  <rect x="195" y="214" width="216" height="10" rx="5" fill="#A66E1A" fill-opacity="0.88"/>
+  <text x="875" y="224" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#1F2328">12</text>
+  <text x="895" y="224" text-anchor="start" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">invAll</text>
+  <line x1="40" y1="248" x2="1160" y2="248" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="40" y="272" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">Deferred: EasyCrypt (structural audit only) · Physical bare-metal &amp; GPU hardware (pending)</text>
+</svg>

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="195" viewBox="0 0 1200 195" role="img" aria-label="Frozen 5,115,904-byte SharedArrayBuffer memory layout and 4 KiB control cachelines">
+  <defs>
+    <clipPath id="cl-bar-clip">
+      <rect x="40" y="128" width="1120" height="50" rx="6"/>
+    </clipPath>
+  </defs>
+  <text x="40" y="22" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">SharedArrayBuffer Arena</text>
+  <text x="1160" y="22" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">5,115,904 B · 128 B aligned</text>
+  <rect x="40" y="34" width="1120" height="54" rx="6" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+  <rect x="46" y="44" width="2.5" height="34" rx="1.25" fill="#A66E1A"/>
+  <line x1="220" y1="34" x2="220" y2="88" stroke="#D0D7DE" stroke-width="1"/>
+  <line x1="430" y1="34" x2="430" y2="88" stroke="#D0D7DE" stroke-width="1"/>
+  <line x1="700" y1="34" x2="700" y2="88" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="130" y="56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">Control</text>
+  <text x="130" y="76" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">4 KiB</text>
+  <text x="325" y="56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">SPSC</text>
+  <text x="325" y="76" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">128 KiB</text>
+  <text x="565" y="56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">Flight Rec</text>
+  <text x="565" y="76" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">1 MiB</text>
+  <text x="930" y="56" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">Triple Planes</text>
+  <text x="930" y="76" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">3 × 1.25 MiB</text>
+  <g fill="none" stroke="#A66E1A" stroke-opacity="0.55" stroke-width="1">
+    <path d="M 40 88 L 40 128"/>
+    <path d="M 220 88 L 1160 128"/>
+  </g>
+  <text x="56" y="113" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#656D76">Control · 32 × 128 B</text>
+  <g clip-path="url(#cl-bar-clip)">
+    <rect x="40" y="128" width="875" height="50" fill="#F6F8FA"/>
+    <rect x="915" y="128" width="245" height="50" fill="#F6F8FA" fill-opacity="0.45"/>
+    <line x1="495" y1="128" x2="495" y2="178" stroke="#D0D7DE" stroke-width="1"/>
+    <line x1="635" y1="128" x2="635" y2="178" stroke="#D0D7DE" stroke-width="1"/>
+    <line x1="915" y1="128" x2="915" y2="178" stroke="#D0D7DE" stroke-width="1"/>
+  </g>
+  <rect x="40" y="128" width="1120" height="50" rx="6" fill="none" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="267.5" y="149" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">CL0–12 Core</text>
+  <text x="267.5" y="168" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">1,664 B</text>
+  <text x="565" y="149" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">CL13–16 Ext</text>
+  <text x="565" y="168" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">512 B</text>
+  <text x="775" y="149" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#1F2328">CL17–24 FNV-1a</text>
+  <text x="775" y="168" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">1,024 B</text>
+  <text x="1037.5" y="149" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#656D76">CL25–31 Free</text>
+  <text x="1037.5" y="168" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="400" fill="#656D76">896 B</text>
+</svg>

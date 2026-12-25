@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="230" viewBox="0 0 1200 230" role="img" aria-label="Six-stage PlanetaryMesh signal flow from Admission through Browser SAB">
+  <g fill="none" stroke="#8B949E" stroke-opacity="0.55" stroke-width="1.25">
+    <path d="M 380 53 L 427 53"/>
+    <path d="M 770 53 L 817 53"/>
+    <path d="M 990 92 L 990 107 Q 990 115 982 115 L 218 115 Q 210 115 210 123 L 210 135"/>
+    <path d="M 380 177 L 427 177"/>
+    <path d="M 770 177 L 817 177"/>
+  </g>
+  <g fill="none" stroke="#D9A44E" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 421 48 L 427 53 L 421 58"/>
+    <path d="M 811 48 L 817 53 L 811 58"/>
+    <path d="M 205 129 L 210 135 L 215 129"/>
+    <path d="M 421 172 L 427 177 L 421 182"/>
+    <path d="M 811 172 L 817 177 L 811 182"/>
+  </g>
+  <circle r="3" fill="#D9A44E">
+    <animateMotion dur="7.5s" repeatCount="indefinite" path="M 392 53 L 990 53 L 990 107 Q 990 115 982 115 L 218 115 Q 210 115 210 123 L 210 177 L 808 177"/>
+  </circle>
+  <rect x="40" y="14" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="210" y="48" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">Admission</text>
+  <text x="210" y="72" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">ZK-RLN · Tit-for-Tat</text>
+  <rect x="430" y="14" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="600" y="48" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">PQ Transport</text>
+  <text x="600" y="72" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">FIPS 203/204/205 · 1,152 B</text>
+  <rect x="820" y="14" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="990" y="48" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">Inference</text>
+  <text x="990" y="72" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">MLA Q2 · EAGLE-3 · LoRA</text>
+  <rect x="40" y="138" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="210" y="172" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">Compute</text>
+  <text x="210" y="196" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">MLIR 5→1 · 46 WGSL</text>
+  <rect x="430" y="138" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="600" y="172" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">Proofs</text>
+  <text x="600" y="196" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">Fp61 · 16-ary LatticeFold+</text>
+  <rect x="820" y="138" width="340" height="78" rx="6" fill="#161B22" stroke="#2D333B" stroke-width="1"/>
+  <text x="990" y="172" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="600" fill="#F0F6FC">Browser SAB</text>
+  <text x="990" y="196" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" fill="#8B949E">5.1 MiB · 67 C-ABI · 0 B UI</text>
+</svg>
