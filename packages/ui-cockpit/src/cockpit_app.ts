@@ -57,7 +57,7 @@ export class PlanetaryMeshCockpitApp {
   private pl: HTMLSpanElement[] = []; private bt: Record<string, Bt> = {}; private lB: Bt[] = []; private mB_: Bt[] = [];
   private tB: HTMLButtonElement[] = []; private pN: HTMLElement[] = []; private oE: Record<string, OR> = {}; private oV: Record<string, WasmOpResult> = {};
   private sS: HTMLSpanElement[] = []; private wV: HTMLSpanElement[] = []; private eN: HTMLSpanElement[] = []; private cs: Cd[][] = []; private ik: [number, number][] = [];
-  private rf = 0; private fc = 0; private wc = 64; private fl = 0; private fp = 0; private fT?: number; private fK_ = -1; private fH = ""; private sC = 0; private cC = 0;
+  private rf = 0; private fc = 0; private wc = 64; private fl = 0; private fp = 0; private fT?: number; private fK_ = -1; private fH = ""; private sC = 0; private cC = 0; private um = false;
   private t0!: number; private tL!: number; private tD = 0; private dr?: boolean; private dS?: boolean; private lx!: number; private ly!: number; private px = 0.5; private py = 0.5; private pO?: boolean;
   private kF?: ((ev: KeyboardEvent) => void) | null; private pU?: (() => void) | null;
 
@@ -78,7 +78,8 @@ export class PlanetaryMeshCockpitApp {
   private dTk() { if (!this.tR) return; tx(this.tR, ""); for (const [sl, sv] of this.ik) el("i", "tk-m", this.tR, undefined, "data-sev", S(sv)).style.left = cl((sl / 16383) * 100, 0, 99.7).toFixed(2) + "%"; }
   private async rOp(op: string, a = 0): Promise<WasmOpResult> {
     if (!this.oO) return { ok: false, op, rc: -1, us: 0, witness: "STANDBY" };
-    const v = this.oO(op, a), r = v instanceof Promise ? await v : v; this.oV[op] = r; const e = this.oE[op];
+    let r: WasmOpResult; try { const v = this.oO(op, a); r = v instanceof Promise ? await v : v; } catch { r = { ok: false, op, rc: -1, us: 0, witness: "ERR" }; }
+    this.oV[op] = r; const e = this.oE[op];
     e && (tx(e.b, r.ok ? "PASS" : "FAIL"), dt(e.b, r.ok ? "ok" : "err"), tx(e.w, r.witness), tx(e.lt, r.us + " us"), r.spec && tx(e.sp, r.spec + (r.detail ? " | " + r.detail : "")));
     return r;
   }
@@ -139,7 +140,7 @@ export class PlanetaryMeshCockpitApp {
     else this.lg("unknown: " + op, "err");
   }
   public async mount(): Promise<void> {
-    if (this.hl || typeof document === "undefined") return; this.sm && this.seed(); this.t0 = this.tL = performance.now();
+    if (this.hl || typeof document === "undefined") return; this.um = false; this.sm && this.seed(); this.t0 = this.tL = performance.now();
     const cf_ = this.cf, rt = el("div", "r", undefined, undefined, "data-pm-cockpit", "v2"), hd = el("header", "pm-header", rt), br = el("div", "fl", hd), st = el("div", "st", br), sg = document.createElementNS(NS, "svg");
     sa(rt, "data-theme", this.th); sa(document.documentElement, "data-theme", this.th); sa(sg, "viewBox", "0 0 24 24"); sa(sg, "class", "lg"); sa(sg, "aria-hidden", "true");
     for (const q of sp(cf_, "sv")) { const [t, p] = q.split(":"), n = document.createElementNS(NS, t); p.split(",").forEach((kv) => { const [k, v] = kv.split("="); sa(n, k, v); }); sg.appendChild(n); }
@@ -212,11 +213,11 @@ export class PlanetaryMeshCockpitApp {
     tx(this.ct, ""); this.ct.appendChild(rt); this.rt = rt; this.sg = stg; this.dw = dw; this.cI = ci; this.lS = lS; this.sI = sI;
     this.sTab("core"); this.dTk(); this.lg(cf_.rd ?? "", "ok"); this.dLbl(); this.dW();
     if (this.oO) for (const s of [...sp(cf_, "op"), ...sp(cf_, "ek")]) { const [op, , ag] = s.split(":"); void this.rOp(op, +ag); }
-    await this.rn.init(cv); gv.setLimits(this.bC, this.mA); this.rOnce(0); this.dDom(); this.loop();
+    await this.rn.init(cv); if (this.um) return; gv.setLimits(this.bC, this.mA); this.rOnce(0); this.dDom(); this.loop();
   }
   private bCv(cv: HTMLCanvasElement) {
     on(cv, "pointerdown", (ev) => { const e = ev as PointerEvent, r = cv.getBoundingClientRect(); this.rm === "split" && M.abs(e.clientX - r.left - r.width * this.sR) <= 16 ? (this.dS = true) : (this.dr = true), (this.lx = e.clientX), (this.ly = e.clientY); });
-    this.pU && removeEventListener("pointerup", this.pU), on(window, "pointerup", (this.pU = () => void (this.dr = this.dS = false)));
+    this.pU && (removeEventListener("pointerup", this.pU), removeEventListener("pointercancel", this.pU)), this.pU = () => void (this.dr = this.dS = false), on(window, "pointerup", this.pU), on(window, "pointercancel", this.pU);
     on(cv, "pointermove", (ev) => {
       const e = ev as PointerEvent, r = cv.getBoundingClientRect(), w = M.max(1, r.width), x = e.clientX - r.left;
       this.px = cl(x / w, 0, 1); this.py = cl((e.clientY - r.top) / M.max(1, r.height), 0, 1); this.pO = true;
@@ -275,6 +276,6 @@ export class PlanetaryMeshCockpitApp {
     };
     this.rf = requestAnimationFrame(tk);
   }
-  public unmount(): void { this.rf && typeof cancelAnimationFrame !== "undefined" && (cancelAnimationFrame(this.rf), (this.rf = 0)); this.kF && (removeEventListener("keydown", this.kF), (this.kF = null)); this.pU && (removeEventListener("pointerup", this.pU), (this.pU = null)); this.fT && (clearTimeout(this.fT), (this.fT = 0)); this.rn.destroy(); this.rt?.parentNode === this.ct && this.ct.removeChild(this.rt); this.rt = null; }
+  public unmount(): void { this.um = true; this.rf && typeof cancelAnimationFrame !== "undefined" && (cancelAnimationFrame(this.rf), (this.rf = 0)); this.kF && (removeEventListener("keydown", this.kF), (this.kF = null)); this.pU && (removeEventListener("pointerup", this.pU), removeEventListener("pointercancel", this.pU), (this.pU = null)); this.fT && (clearTimeout(this.fT), (this.fT = 0)); this.rn.destroy(); this.rt?.parentNode === this.ct && this.ct.removeChild(this.rt); this.rt = null; }
 }
 export async function mountPlanetaryMeshCockpit(o: Opts): Promise<PlanetaryMeshCockpitApp> { const a = new PlanetaryMeshCockpitApp(o); await a.mount(); return a; }

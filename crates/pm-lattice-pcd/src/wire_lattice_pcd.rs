@@ -243,4 +243,43 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn adv_lattice_wire_rejects_nonzero_reserved_and_length_mismatch() -> Result<(), LatticePcdError> {
+        let env = LatticePcdWireEnvelope {
+            msg_type: LatticePcdMsgType::FoldVerificationAck,
+            depth: 2,
+            epoch_id: 7,
+            start_leaf: 0,
+            end_leaf: 256,
+            commitment_digest: [0x22u8; 32],
+            fold_arity: 16,
+            folded_norm: 9,
+            body_len: 4,
+        };
+        let frame = encode_lattice_pcd_wire_frame(1, 2, env, &[1, 2, 3, 4])?;
+        let mut bad_res = frame.clone();
+        bad_res[WIRE_HEADER_BYTES + 70] = 1;
+        assert_eq!(
+            decode_lattice_pcd_wire_frame(&bad_res),
+            Err(LatticePcdError::InvalidWireHeader)
+        );
+        let mut bad_msg = frame.clone();
+        bad_msg[WIRE_HEADER_BYTES + 1] = 0;
+        assert_eq!(
+            decode_lattice_pcd_wire_frame(&bad_msg),
+            Err(LatticePcdError::InvalidWireHeader)
+        );
+        let mut bad_body_len = frame;
+        bad_body_len[WIRE_HEADER_BYTES + 3] = 5;
+        assert_eq!(
+            decode_lattice_pcd_wire_frame(&bad_body_len),
+            Err(LatticePcdError::InvalidWireHeader)
+        );
+        assert_eq!(
+            encode_lattice_pcd_wire_frame(1, 2, env, &[1, 2, 3]),
+            Err(LatticePcdError::PayloadExceedsMtu)
+        );
+        Ok(())
+    }
 }

@@ -321,4 +321,21 @@ mod tests {
         assert_eq!(extract_exact_dyadic(f32::NAN), Err(FloatClassError::NaN));
         assert_eq!(extract_exact_dyadic(f32::INFINITY), Err(FloatClassError::Infinity));
     }
+
+    #[test]
+    fn adv_f32_to_q824_sat_and_subnormal_boundary_sweep() {
+        for bits in [0x0000_0001u32, 0x0040_0000, 0x007F_FFFF, 0x8000_0001, 0x807F_FFFF] {
+            let f = f32::from_bits(bits);
+            assert_eq!(f32_to_q824_sat(f), 0);
+            assert_eq!(ftz_canonical_bits(bits), CANONICAL_ZERO_BITS);
+        }
+        assert_eq!(f32_to_q824_sat(f32::from_bits(0x7F80_0001)), 0);
+        assert_eq!(f32_to_q824_sat(f32::from_bits(0xFFC0_1234)), 0);
+        assert_eq!(f32_to_q824_sat(127.999_99), 2_147_483_520);
+        assert_eq!(f32_to_q824_sat(-128.000_01), i32::MIN);
+        assert_eq!(f32_to_q824_sat(f32::MAX), i32::MAX);
+        assert_eq!(f32_to_q824_sat(-f32::MAX), i32::MIN);
+        assert_eq!(dyadic_i64_to_f32(0, 127).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(dyadic_u128_to_f32(true, 0, 127).to_bits(), CANONICAL_ZERO_BITS);
+    }
 }

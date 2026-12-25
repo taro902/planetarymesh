@@ -24,6 +24,7 @@ export class OpfsSyncHandleBridge {
   private handle: SyncAccessHandleLike | null = null;
   private lastTouchMs = Date.now();
   private readonly fileName: string;
+  private openGen = 0;
 
   public constructor(fileName = "planetarymesh_dag_store.bin") {
     this.fileName = fileName;
@@ -37,6 +38,7 @@ export class OpfsSyncHandleBridge {
     if (this.handle !== null) {
       return;
     }
+    const gen = ++this.openGen;
     const nav = navigator as unknown as {
       storage?: { getDirectory?: () => Promise<StorageDirectoryLike> };
     };
@@ -44,15 +46,30 @@ export class OpfsSyncHandleBridge {
       throw new Error("OPFS StorageManager.getDirectory unavailable");
     }
     const root = await nav.storage.getDirectory();
+    if (gen !== this.openGen || this.handle !== null) {
+      return;
+    }
     const fileHandle = await root.getFileHandle(this.fileName, { create: true });
+    if (gen !== this.openGen || this.handle !== null) {
+      return;
+    }
     if (typeof fileHandle.createSyncAccessHandle !== "function") {
       throw new Error("OPFS FileSystemSyncAccessHandle requires dedicated Worker context");
     }
-    this.handle = await fileHandle.createSyncAccessHandle();
+    const opened = await fileHandle.createSyncAccessHandle();
+    if (gen !== this.openGen || this.handle !== null) {
+      opened.close();
+      return;
+    }
+    this.handle = opened;
     this.lastTouchMs = Date.now();
   }
 
   public attachInjectedHandle(handle: SyncAccessHandleLike): void {
+    this.openGen += 1;
+    if (this.handle !== null && this.handle !== handle) {
+      this.handle.close();
+    }
     this.handle = handle;
     this.lastTouchMs = Date.now();
   }
@@ -130,6 +147,7 @@ export class OpfsSyncHandleBridge {
   }
 
   public close(): void {
+    this.openGen += 1;
     if (this.handle !== null) {
       this.handle.close();
       this.handle = null;

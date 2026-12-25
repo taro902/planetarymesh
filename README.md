@@ -4,10 +4,22 @@
   <a href="#release-ledger">Release v1.0.0</a> ·
   <a href="#hardware-warning">Hardware Notice</a> ·
   <a href="#visual-architecture">Architecture</a> ·
+  <a href="#system-blueprint">Blueprint</a> ·
   <a href="#try-it-locally">Try It Locally</a> ·
   <a href="#verification-ledger">Verification</a> ·
-  <a href="#hardware-testbed">Hardware Testbed</a>
+  <a href="#hardware-testbed">Hardware Testbed</a> ·
+  <a href="#reference-ledgers">Ledgers</a>
 </p>
+
+```text
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ PLANETARYMESH(7)          DISTRIBUTED COMPUTE MANUAL         PLANETARYMESH(7)│
+├──────────────────────────────────────────────────────────────────────────────┤
+│ RUNTIME : 32 Rust crates (0 ext deps) · Zig 0.15.2 PQC · 46 WGSL · MLIR      │
+│ MEMORY  : 5,115,904 B lock-free SAB (128 B CL0..CL31) · 67 WASM C-ABI fn     │
+│ SCOPE   : Machine-checked VM/CI proofs · Physical bare-metal silicon pending │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
 
 <a id="hardware-warning"></a>
 
@@ -21,35 +33,37 @@
 
 | Verification Tier | Status | Scope |
 | :--- | :--- | :--- |
-| **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `405/405` Rust tests (`106` suites), `46/46` Chaos FMEA, `46/46` WGSL shaders, `34/34` Zig crypto tests, `4/4` Playwright browser matrix |
-| **Structural Audit** | Verified statically | [`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec), LLVM CT taint check (`26` Zig files, `0` violations), Aeneas `7`-crate / `28`-file manifest, `19/19` canonical docs |
+| **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `426/426` Rust tests (`106` suites, `76` non-zero, `0` failed, `0` ignored; `3x` debug + `--release`), `46/46` Chaos FMEA (`F01..F46`), `34/34` Zig `0.15.2` crypto tests (LLVM Dudect `\|t\| = 0.270 < 4.500`, `zig=zig_live_pass`), C11 Dudect (`abs_t = 0.8183` `-O2`, `0.5135` UBSan, `0` UB traps), `4/4` Playwright matrix (`--retries=0`, `30/30` layout checks) |
+| **Structural Audit** | Verified statically | `46/46` WGSL shaders (static audit locally; `naga` absent in VM, Naga CI gate), [`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec), LLVM CT taint check (`26` Zig files, `0` violations, `39` audited public-only allowlist hits), Aeneas `7`-crate / `28`-file manifest, `19/19` canonical docs |
 | **Hardware-Pending** | Needs contributors | Bare-metal Dudect `1M`, physical 4-browser WebGPU silicon, live EasyCrypt solver host, `2+` multi-ASN VPS soak |
 
 </details>
 
-## System Design and Rationale
+## 01 · SYSTEM DESIGN
 
-Distributed large language model inference across untrusted browser tabs fails at three structural boundaries: floating-point nondeterminism invalidates consensus verification, centralized relays expose metadata and prompt graphs, and monolithic JavaScript bundles exceed cold-start budgets. PlanetaryMesh addresses each boundary inside a deterministic, zero-dependency protocol plane compiled to WebAssembly over a frozen `5,115,904`-byte `SharedArrayBuffer`.
+Distributed large language model inference across untrusted browser tabs fails at three structural boundaries: floating-point nondeterminism invalidates consensus verification, centralized relays expose metadata and prompt graphs, and monolithic JavaScript bundles exceed cold-start budgets. PlanetaryMesh addresses each boundary inside a deterministic, zero-dependency protocol plane compiled to WebAssembly over a frozen `5,115,904`-byte `SharedArrayBuffer` (`0x000000..0x4E1000`).
 
-### Determinism and Dependency Discipline
+### 01.1 · Determinism and Dependency Discipline
 
-The Rust workspace comprises `32` acyclic crates verified topologically by [`verify_workspace_dag.py`](scripts/verify_workspace_dag.py) (maximum depth `L9`), with `29` crates targeting `#![no_std]` plus `alloc` (`3` host/tooling crates: `bench`, `edge-rendezvous`, and `sim-chaos-fmea`), `15` crates enforcing `#![forbid(unsafe_code)]`, and zero third-party crate dependencies. Fixed-point arithmetic is grounded in the Mersenne field `FP61` (`2^61 - 1`), `RNS4`/`RNS5` residue representations, and signed Garner mixed-radix reconstruction so participating peers produce bit-identical state transitions across CPU and GPU architectures. Across the workspace, `405/405` Rust tests pass across `106` suites (`0` failed, `0` Clippy code warnings), including `+24` cross-crate end-to-end pipeline, aligned `5,115,904`-byte `SharedArrayBuffer` C-ABI, and constant-time equivalence tests added in [`e2e_pipeline_tests.rs`](crates/pm-wasm-entry/src/e2e_pipeline_tests.rs), alongside `46/46` deterministic Chaos FMEA fault scenarios (`F01..F46`). Source hygiene enforced by [`verify_source_hygiene.py`](scripts/verify_source_hygiene.py) keeps production files free of comments and forbidden panic or assumption tokens.
+The Rust workspace comprises `32` acyclic crates verified topologically by [`verify_workspace_dag.py`](scripts/verify_workspace_dag.py) (maximum depth `L9`), with `29` crates targeting `#![no_std]` plus `alloc` (`3` host/tooling crates: `bench`, `edge-rendezvous`, and `sim-chaos-fmea`), `15` crates enforcing `#![forbid(unsafe_code)]`, and zero third-party crate dependencies. Fixed-point arithmetic is grounded in the Mersenne field `FP61` (`2^61 - 1`), `RNS4`/`RNS5` residue representations, and signed Garner mixed-radix reconstruction so participating peers produce bit-identical state transitions across CPU and GPU architectures. Across the workspace, `426/426` Rust tests pass across `106` suites (`76` non-zero, `0` failed, `0` ignored across `3x` consecutive debug runs and `--release`), with `0` Clippy/rustc code warnings (only pre-existing manifest unused-dep warnings from frozen `Cargo.toml`), including `10` production bug fixes and adversarial boundary/release-mode regression tests across `14` modules (including [`e2e_pipeline_tests.rs`](crates/pm-wasm-entry/src/e2e_pipeline_tests.rs)), alongside `46/46` deterministic Chaos FMEA fault scenarios (`F01..F46`). Source hygiene enforced by [`verify_source_hygiene.py`](scripts/verify_source_hygiene.py) keeps production files free of comments and forbidden panic or assumption tokens.
 
-### Post-Quantum Transport and Privacy
+### 01.2 · Post-Quantum Transport and Privacy
 
-Canonical post-quantum cryptography resides in freestanding Zig under [`crypto-zig/`](crypto-zig/), implementing FIPS 203 ML-KEM-768, FIPS 204 ML-DSA-65, and FIPS 205 SLH-DSA-128s with volatile `defer` secret zeroization and passing `34/34` Zig crypto tests. Transport routing pairs hybrid X25519 + ML-KEM-768 session keys with 3-hop Sphinx onion encapsulation in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml) and fixed `1,088`-byte Loopix Poisson mixnet framing in [`pm-pq-sig-mixnet`](crates/pm-pq-sig-mixnet/Cargo.toml). Forward error correction encodes `GF(256)` systematic Cauchy shards and banded RLNC frames capped at `1,152` bytes, remaining strictly under the `1,280`-byte IPv6 minimum MTU to prevent path fragmentation. Seven privacy and cryptography crates (`pm-mpc-fss`, `pm-mpc-pcg`, `pm-mpc-rss`, `pm-pq-onion`, `pm-pq-sig-mixnet`, `pm-rln-dht`, and `pm-lora-pir-rag`) apply branchless masked selects and `core::hint::black_box` bitwise-OR accumulators across DCF, silent OT, GGM PRF, SPDZ MAC, Sphinx tag, RLN nullifier, and PIR shard digest checks to eliminate secret-dependent early exits.
+Canonical post-quantum cryptography resides in freestanding Zig under [`crypto-zig/`](crypto-zig/), implementing FIPS 203 ML-KEM-768, FIPS 204 ML-DSA-65, and FIPS 205 SLH-DSA-128s with volatile `defer` secret zeroization and passing `34/34` Zig `0.15.2` crypto tests (LLVM Dudect `|t| = 0.270 < 4.500`, differential oracle `zig=zig_live_pass`). Transport routing pairs hybrid X25519 + ML-KEM-768 session keys with 3-hop Sphinx onion encapsulation in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml) and fixed `1,088`-byte Loopix Poisson mixnet framing in [`pm-pq-sig-mixnet`](crates/pm-pq-sig-mixnet/Cargo.toml). Forward error correction encodes `GF(256)` systematic Cauchy shards and banded RLNC frames capped at `1,152` bytes, remaining strictly under the `1,280`-byte IPv6 minimum MTU to prevent path fragmentation. Seven privacy and cryptography crates (`pm-mpc-fss`, `pm-mpc-pcg`, `pm-mpc-rss`, `pm-pq-onion`, `pm-pq-sig-mixnet`, `pm-rln-dht`, and `pm-lora-pir-rag`) apply branchless masked selects and `core::hint::black_box` bitwise-OR accumulators across DCF, silent OT, GGM PRF, SPDZ MAC, Sphinx tag, RLN nullifier, and PIR shard digest checks to eliminate secret-dependent early exits.
 
-### Inference, Megakernel Fusion, and Recursive Folding
+### 01.3 · Inference, Megakernel Fusion, and Recursive Folding
 
-Memory-bandwidth pressure during browser-side decoding is bounded through `MLA+Q2` latent compression (`28.44x`), sub-1-bit `E8P` lattice codebook quantization, and `EAGLE-3 Q24` speculative tree verification (`5.63x`) coupled to disaggregated KV handoff validation. The intermediate representation `pm-gir` under [`compiler/pm-gir-mlir/`](compiler/pm-gir-mlir/) lowers fused computation into 5-to-1 megakernel tile plans backed by `46` Naga-validated WGSL compute shaders with zero validation errors. Verifiable compute combines `Fp61Ext2` multilinear SumCheck proving with 16-Ary `LatticeFold+` Ajtai ring commitments (`d = 5`, `q = 3329`, centered infinity norm `|c| <= 1664`), bounding recursive proof accumulation inside the same `1,152`-byte wire ceiling.
+Memory-bandwidth pressure during browser-side decoding is bounded through `MLA+Q2` latent compression (`28.44x`), sub-1-bit `E8P` lattice codebook quantization, and `EAGLE-3 Q24` speculative tree verification (`5.63x`) coupled to disaggregated KV handoff validation. The intermediate representation `pm-gir` under [`compiler/pm-gir-mlir/`](compiler/pm-gir-mlir/) lowers fused computation into 5-to-1 megakernel tile plans backed by `46/46` WGSL compute shaders (static audit verified locally; `naga` absent in this VM, validated in CI). Verifiable compute combines `Fp61Ext2` multilinear SumCheck proving with 16-Ary `LatticeFold+` Ajtai ring commitments (`d = 5`, `q = 3329`, centered infinity norm `|c| <= 1664`), bounding recursive proof accumulation inside the same `1,152`-byte wire ceiling.
 
-### Zero-Copy Shared Memory and Cockpit Isolation
+### 01.4 · Zero-Copy Shared Memory and Cockpit Isolation
 
-Runtime coordination between browser workers, WebGPU dispatch, and the optional inspector proceeds without heap churn across a frozen `5,115,904`-byte `SharedArrayBuffer` (`1,249` pages of `4,096` bytes) partitioned into `128`-byte-aligned cache lines `CL0..CL31`, a `128` KiB SPSC command ring, a `16,384 x 64` B flight recorder, and three `1,310,720`-byte triple-buffer planes guarded by FNV-1a torn-read detection. The stripped pure-Rust `wasm-release` module [`pm_wasm_entry.wasm`](crates/pm-wasm-entry/Cargo.toml) exports `67` C-ABI functions at `95,199` B raw (`30,448` B Brotli-11), and `@planetarymesh/browser-shim` weighs `71,908` B raw (`12,787` B Brotli-11) with zero imports from the UI package, keeping headless UI overhead at `0` B. The optional `@planetarymesh/ui-cockpit` (`169,652` B raw, `45,888` B Brotli-11) presents a single-screen `100vh` studio interface driven directly by live Rust C-ABI exports over a `64` KiB scratch page.
+Runtime coordination between browser workers, WebGPU dispatch, and the optional inspector proceeds without heap churn across a frozen `5,115,904`-byte `SharedArrayBuffer` (`0x000000..0x4E1000`, `1,249` pages of `4,096` bytes) partitioned into `128`-byte-aligned cache lines `CL0..CL31`, a `128` KiB SPSC command ring, a `16,384 x 64` B flight recorder, and three `1,310,720`-byte triple-buffer planes guarded by FNV-1a torn-read detection. The stripped pure-Rust `wasm-release` module [`pm_wasm_entry.wasm`](crates/pm-wasm-entry/Cargo.toml) exports `67` C-ABI functions at `95,274` B raw (`30,503` B Brotli-11), the Zig `0.15.2`-linked ThinLTO bundle `planetarymesh_runtime.wasm` exports `67` C-ABI functions at `131,940` B raw (`38,782` B Brotli-11), and `@planetarymesh/browser-shim` weighs `74,791` B raw (`13,189` B Brotli-11) with zero imports from the UI package, keeping headless UI overhead at `0` B. The optional `@planetarymesh/ui-cockpit` (`170,901` B raw, `46,164` B Brotli-11, strictly `<= 46,500` B) presents a single-screen `100vh` studio interface driven directly by live Rust C-ABI exports over a `64` KiB scratch page.
 
 <a id="visual-architecture"></a>
 
-## Visual Architecture
+## 02 · VISUAL ARCHITECTURE
+
+Deterministic dark-studio simulation captures of the four core runtime planes.
 
 <table>
   <tr>
@@ -80,29 +94,29 @@ Runtime coordination between browser workers, WebGPU dispatch, and the optional 
 
 <a id="system-blueprint"></a>
 
-## System Blueprint
+## 03 · SYSTEM BLUEPRINT
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/architecture_schematic_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/architecture_schematic_light.svg">
-    <img src="assets/svg/architecture_schematic_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_pipeline_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_pipeline_light.svg">
+    <img src="assets/svg/blueprint_pipeline_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline schematic" width="100%">
   </picture>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/sab_register_map_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/sab_register_map_light.svg">
-    <img src="assets/svg/sab_register_map_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer layout" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_sab_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_sab_light.svg">
+    <img src="assets/svg/blueprint_sab_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer register map from 0x000000 to 0x4E1000" width="100%">
   </picture>
 </p>
 
-Every inference epoch traverses the six-stage pipeline above: RLN admission and PQ-Onion framing feed systematic `GF(256)` transport, deterministic fixed-point inference executes across fused WebGPU megakernels, and `Fp61Ext2` SumCheck plus `LatticeFold+` commitments seal verifiable state inside the lock-free `SharedArrayBuffer`. The partition closes with zero byte overlap: `4,096 + 131,072 + 1,048,576 + 3 x 1,310,720 = 5,115,904` B (`1,249` pages of `4,096` B). Detailed bounds and live Brotli-11 budgets are archived under [Reference Ledgers and Specifications](#reference-ledgers).
+Every inference epoch traverses the six-stage pipeline above: RLN admission and PQ-Onion framing feed systematic `GF(256)` transport, deterministic fixed-point inference executes across fused WebGPU megakernels, and `Fp61Ext2` SumCheck plus `LatticeFold+` commitments seal verifiable state inside the lock-free `SharedArrayBuffer`. The partition across `0x000000..0x4E1000` closes with zero byte overlap: `4,096 + 131,072 + 1,048,576 + 3 x 1,310,720 = 5,115,904` B (`1,249` pages of `4,096` B). Detailed bounds and live Brotli-11 budgets are archived under [06 · Reference Ledgers](#reference-ledgers).
 
 <a id="try-it-locally"></a>
 
-## Try It Locally
+## 04 · TRY IT LOCALLY
 
 Building from source requires Rust pinned via [`rust-toolchain.toml`](rust-toolchain.toml) (`nightly-2026-10-01`) with the `wasm32-unknown-unknown` target, Node `22+`, `pnpm 10+`, and Python `3.12+`. Optional tooling includes `zig 0.15.2` (for Zig-linked PQC archives), `naga 31.0.1` (WGSL validation), `brotli`, `cc`, Nix via [`flake.nix`](flake.nix), Playwright (browser matrix), and the seven formal provers.
 
@@ -113,9 +127,9 @@ pnpm run build:wasm
 bash scripts/serve_coop_coep_dev.sh
 ```
 
-Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArrayBuffer` and WebGPU (or software fallback). [`serve_coop_coep_dev.sh`](scripts/serve_coop_coep_dev.sh) sets `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` so `SharedArrayBuffer` activates cleanly. Without Zig on `PATH`, the stripped pure-Rust `wasm-release` build outputs `95,199` B raw (`30,448` B Brotli-11). The Zig `0.15.2`-linked ThinLTO bundle `planetarymesh_runtime.wasm` built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) reflects a pre-CT baseline measured on `HEAD` prior to the latest constant-time edits at `130,595` B raw (`38,529` B Brotli-11).
+Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArrayBuffer` and WebGPU (or software fallback). [`serve_coop_coep_dev.sh`](scripts/serve_coop_coep_dev.sh) sets `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` so `SharedArrayBuffer` activates cleanly. Without Zig on `PATH`, the stripped pure-Rust `wasm-release` build outputs `95,274` B raw (`30,503` B Brotli-11). The Zig `0.15.2`-linked ThinLTO bundle `planetarymesh_runtime.wasm` built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) measures `131,940` B raw (`38,782` B Brotli-11) on the current tree.
 
-On desktop (`1440x900`), the studio cockpit fits inside a single `100vh` frame comprising a `46px` topbar, the full-bleed optical stage, a `360px` tabbed right inspector dock, and a docked `68px` Time-Travel Flight Recorder. Three subtle live status indicators confirm `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 67 fn`. Use keys `1`–`5` to switch between Poincaré, Earth, LatticeFold+, SAB Bus, and Chaos lenses; press `[A]` to cycle `OPT`, `ASCII`, and `SPLIT` viewport modes; and press `[T]` to cycle `Studio Dark`, `Studio Light`, and `Gruvbox` (warm charcoal) themes. The inspector dock separates `Core` (`CL0..CL12`), `Protocol` (`CL13..CL24` with live `FNV OK` / `TORN` badges), `WASM`, and `Safety`. Pressing `[V]` switches to the `WASM` tab and executes live Rust C-ABI invariants (Ajtai Norm, LoRA Clip, DPF Share, Tit-for-Tat, and `CL17..CL24` SAB probing) with microsecond latencies and numeric return witnesses. Press `[F]` to inject a real-WASM-contained fault and inspect the persistent `FNV64=` digest and `Export JSON` control in the Flight Recorder, or press `[K]` to toggle the stage command drawer.
+On desktop (`1440x900`), the studio cockpit fits inside a single `100vh` frame comprising a `46px` topbar, the full-bleed optical stage, a `360px` tabbed right inspector dock, and a docked `68px` Time-Travel Flight Recorder. Three subtle live status indicators confirm `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 67 fn`. Use keys <kbd>1</kbd>–<kbd>5</kbd> to switch between Poincaré, Earth, LatticeFold+, SAB Bus, and Chaos lenses; press <kbd>A</kbd> to cycle `OPT`, `ASCII`, and `SPLIT` viewport modes; and press <kbd>T</kbd> to cycle `Studio Dark`, `Studio Light`, and `Gruvbox` (warm charcoal) themes. The inspector dock separates `Core` (`CL0..CL12`), `Protocol` (`CL13..CL24` with live `FNV OK` / `TORN` badges), `WASM`, and `Safety`. Pressing <kbd>V</kbd> switches to the `WASM` tab and executes live Rust C-ABI invariants (Ajtai Norm, LoRA Clip, DPF Share, Tit-for-Tat, and `CL17..CL24` SAB probing) with microsecond latencies and numeric return witnesses. Press <kbd>F</kbd> to inject a real-WASM-contained fault and inspect the persistent `FNV64=` digest and `Export JSON` control in the Flight Recorder, or press <kbd>K</kbd> to toggle the stage command drawer.
 
 <p align="center">
   <img src="assets/media/studio_cockpit_live.gif" alt="PlanetaryMesh studio cockpit running at 127.0.0.1:4173" width="100%">
@@ -146,13 +160,13 @@ bash scripts/run_full_audit.sh
 <a id="verification-ledger"></a>
 <a id="132-formal-proofs"></a>
 
-## Verification and Hardware Testbed
+## 05 · VERIFICATION & HARDWARE TESTBED
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/verification_ledger_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/verification_ledger_light.svg">
-    <img src="assets/svg/verification_ledger_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_provers_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_provers_light.svg">
+    <img src="assets/svg/blueprint_provers_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
   </picture>
 </p>
 
@@ -165,6 +179,8 @@ Seven distinct formal verification tools cover `132/132` machine-checked units s
 
 <a id="hardware-testbed"></a>
 
+### 05.1 · Hardware Testbed Contributions
+
 Contributors with physical hardware can close the remaining four unfunded verification gates directly. First, compile and run [`dudect_baremetal_1m.c`](bench/dudect_baremetal_1m.c) on an isolated bare-metal CPU core (turbo disabled, pinned affinity, no hypervisor noise) to evaluate `|t| < 4.5` across `1,000,000` traces. Second, execute [`playwright.config.ts`](sim-chaos-fmea/browser-matrix/playwright.config.ts) against non-headless Chromium, Firefox, Safari, and mobile WebGPU GPUs, recording frame pacing from [`timestamp_governor.ts`](packages/ui-cockpit/src/timestamp_governor.ts). Third, deploy [`Caddyfile`](deploy/2vps-multi-asn/Caddyfile) and [`edge-rendezvous.service`](deploy/2vps-multi-asn/edge-rendezvous.service) across two distinct ASNs to measure NAT traversal, RLNC recovery, and Sphinx hop latency over live internet paths. Fourth, on an OCaml/opam host with `easycrypt` and all seven provers installed, run:
 
 ```bash
@@ -176,10 +192,10 @@ When submitting telemetry reports, include the CPU microarchitecture, OS kernel,
 
 <a id="reference-ledgers"></a>
 
-## Reference Ledgers and Specifications
+## 06 · REFERENCE LEDGERS
 
 <details>
-<summary><strong>Cryptographic Soundness, Inference, and Wire Bounds</strong></summary>
+<summary><strong>06.1 · Cryptographic Soundness, Inference, and Wire Bounds</strong></summary>
 
 | Subsystem | Exact Bound | Source Module |
 | :--- | :--- | :--- |
@@ -196,24 +212,24 @@ When submitting telemetry reports, include the CPU microarchitecture, OS kernel,
 </details>
 
 <details>
-<summary><strong>Live Measured Brotli-11 and Runtime Budgets</strong></summary>
+<summary><strong>06.2 · Live Measured Brotli-11 and Runtime Budgets</strong></summary>
 
-Measured with `brotli -q 11`. Note that `planetarymesh_runtime.wasm` (`ThinLTO Zig`) reflects the pre-CT baseline previously measured on `HEAD` before the constant-time Rust edits.
+Measured locally with `brotli -q 11` on fresh builds from the current tree (`67` C-ABI fn exports on both WASM targets).
 
 | Artifact | Raw | Brotli-11 | Ceiling | Share | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `pm_wasm_entry.wasm` (`wasm-release`) | `95,199` B | `30,448` B | `352,256` B | `8.64%` | Pure-Rust, `67` fn exports |
-| `planetarymesh_runtime.wasm` (`ThinLTO Zig`) | `130,595` B | `38,529` B | `352,256` B | `10.94%` | Pre-CT baseline (`HEAD`) |
-| `@planetarymesh/browser-shim` | `71,908` B | `12,787` B | `18,432` B | `69.37%` | `21` `.js`, `0` UI imports |
-| **Core Combined** (`wasm-release`) | `167,107` B | **`43,235` B** | `370,688` B | **`11.66%`** | Headless runtime floor |
-| **Core Combined** (`ThinLTO Zig`, prior) | `202,503` B | **`51,316` B** | `370,688` B | **`13.84%`** | Pre-CT Zig baseline |
-| `@planetarymesh/ui-cockpit` | `169,652` B | **`45,888` B** | `49,152` B | `93.36%` | `17` `.js` + `1` `.css` + `7` `.wgsl` |
+| `pm_wasm_entry.wasm` (`wasm-release`) | `95,274` B | `30,503` B | `352,256` B | `8.66%` | Pure-Rust, `67` fn exports |
+| `planetarymesh_runtime.wasm` (`ThinLTO Zig` `0.15.2`) | `131,940` B | `38,782` B | `352,256` B | `11.01%` | Live build, `67` fn exports |
+| `@planetarymesh/browser-shim` | `74,791` B | `13,189` B | `18,432` B | `71.55%` | `21` `.js`, `0` UI imports |
+| **Core Combined** (`wasm-release`) | `170,065` B | **`43,692` B** | `370,688` B | **`11.79%`** | Headless runtime floor |
+| **Core Combined** (`ThinLTO Zig`) | `206,731` B | **`51,971` B** | `370,688` B | **`14.02%`** | Live Zig-linked floor |
+| `@planetarymesh/ui-cockpit` | `170,901` B | **`46,164` B** | `49,152` B | `93.92%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`<= 46,500` B) |
 | `SharedArrayBuffer` arena | `5,115,904` B | — | `5,115,904` B | `100.00%` | `1,249 x 4,096` B, `CL0..CL31` |
 
 </details>
 
 <details>
-<summary><strong>Master Verification Matrix</strong></summary>
+<summary><strong>06.3 · Master Verification Matrix</strong></summary>
 
 | Suite / Gate | Result | Scope |
 | :--- | :--- | :--- |
@@ -224,22 +240,23 @@ Measured with `brotli -q 11`. Note that `planetarymesh_runtime.wasm` (`ThinLTO Z
 | **Quint** | `12 / 12` | State-machine invariants (`MoE`, `VRAM`, `LRC`) |
 | **Verus + Z3** | `21 / 21` | `441` verified items across core Rust modules |
 | **Kani + CBMC** | `23 / 23` | `17` crates, `98` harnesses, `0` `assume` |
-| **Clippy & Rust Tests** | `405 / 405` | `106` suites (`+24` E2E, SAB C-ABI, CT tests; `0` warnings) |
-| **Chaos FMEA** | `46 / 46` | Deterministic fault-injection scenarios (`F01..F46`) |
-| **WGSL Shaders** | `46 / 46` | Naga validation with zero errors |
-| **Zig Crypto Tests** | `34 / 34` | Canonical FIPS 203/204/205 & volatile `defer` zeroization |
-| **Playwright Matrix** | `4 / 4` | `chromium-dawn`, `firefox-wgpu`, `mobile-tbdr`, `webkit-metal` |
-| **LLVM CT Taint** | Verified | `26` Zig files (`0` violations, `39` public-only allowlist hits) |
+| **Clippy & Rust Tests** | `426 / 426` | `106` suites (`76` non-zero, `0` failed, `0` ignored; `3x` debug + `--release`; `10` fixes + boundary/release tests across `14` modules; `0` code warnings, manifest unused-dep warnings only) |
+| **Chaos FMEA** | `46 / 46` | Deterministic fault-injection scenarios (`F01..F46`, `--release`) |
+| **WGSL Shaders** | `46 / 46` | Static audit verified locally (`naga` absent in VM; Naga CI gate) |
+| **Zig Crypto Tests** | `34 / 34` | Zig `0.15.2` FIPS 203/204/205; LLVM Dudect `\|t\| = 0.270 < 4.500` |
+| **C11 Dudect** | Verified | [`dudect_baremetal_1m.c`](bench/dudect_baremetal_1m.c): `-O2 -Wall -Wextra -Werror -Wpedantic` `abs_t = 0.8183`, exit `0`; `-fsanitize=undefined -fno-sanitize-recover=undefined` `abs_t = 0.5135`, `0` UB traps, exit `0` |
+| **Playwright Matrix** | `4 / 4` | `--retries=0`: `chromium-dawn`, `firefox-wgpu`, `mobile-tbdr`, `webkit-metal`; `0` console/page/HTTP>=400 errors; `30/30` layout checks (`1440x900`, `1280x720`, `390x844`) |
+| **LLVM CT Taint** | Verified | `26` Zig files (`0` violations, `39` audited public-only allowlist hits) |
 | **Aeneas Manifest** | Verified | `7` crates / `28` refinement-tracked files |
-| **Differential Oracle** | Verified | Cross-implementation Rust vs Zig checks |
-| **Hygiene / DAG / Docs** | `19 / 19` | Acyclic DAG, source policy, `67` fn exports, docs style |
+| **Differential Oracle** | Verified | Cross-implementation Rust vs Zig (`zig=zig_live_pass`) |
+| **Hygiene / DAG / Docs** | `19 / 19` | Acyclic DAG, source policy, `67` fn exports, `19/19` canonical docs |
 | **EasyCrypt** | Structural | [`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec) — solver host pending |
-| **Physical Hardware** | Pending | Dudect `1M`, 4-browser GPU silicon, 2-ASN WAN |
+| **Physical Hardware** | Pending | Bare-metal Dudect `1M`, 4-browser GPU silicon, 2-ASN WAN |
 
 </details>
 
 <details>
-<summary><strong>Clickable Formal Proof Index (specs/ and crates/*/proofs/)</strong></summary>
+<summary><strong>06.4 · Clickable Formal Proof Index (specs/ and crates/*/proofs/)</strong></summary>
 
 | Prover | Artifact | Property |
 | :--- | :--- | :--- |
@@ -261,7 +278,7 @@ Measured with `brotli -q 11`. Note that `planetarymesh_runtime.wasm` (`ThinLTO Z
 </details>
 
 <details>
-<summary><strong>32-Crate Acyclic Kahn DAG Directory Map</strong></summary>
+<summary><strong>06.5 · 32-Crate Acyclic Kahn DAG Directory Map</strong></summary>
 
 Computed topologically from workspace `Cargo.toml` manifests (`15` crates `#![forbid(unsafe_code)]`, `29` `#![no_std]` + `alloc`, max DAG depth `L9`).
 
@@ -303,28 +320,28 @@ Computed topologically from workspace `Cargo.toml` manifests (`15` crates `#![fo
 </details>
 
 <details>
-<summary><strong>Frozen 5,115,904-Byte SharedArrayBuffer Cache-Line Map (CL0..CL31)</strong></summary>
+<summary><strong>06.6 · Frozen 5,115,904-Byte SharedArrayBuffer Register Map (CL0..CL31)</strong></summary>
 
 Source of truth: [`sab_memory_map.rs`](crates/pm-abi/src/sab_memory_map.rs), [`sab_ext_cl17_cl24.rs`](crates/pm-abi/src/sab_ext_cl17_cl24.rs), and [`sab_cl17_cl24_reader.ts`](packages/ui-cockpit/src/sab_cl17_cl24_reader.ts).
 
-| Region | Cachelines / Count | Offset (B) | Size (B) | Role |
+| Region | Cachelines / Count | Offset (Hex / B) | Size (B) | Role |
 | :--- | :--- | ---: | ---: | :--- |
-| Control & telemetry | `CL0..CL12` (`13 x 128`) | `0` | `1,664` | Atomics, flags, epoch |
-| SPSC control ext | `CL13..CL16` (`4 x 128`) | `1,664` | `512` | Head/tail cacheline split |
-| Plane control ext | `CL17..CL24` (`8 x 128`) | `2,176` | `1,024` | Active plane & FNV-1a |
-| Reserved headroom | `CL25..CL31` (`7 x 128`) | `3,200` | `896` | Free aligned expansion |
-| SPSC Ring | `128` KiB lock-free | `4,096` | `131,072` | Worker-to-UI commands |
-| Flight Recorder | `16,384 x 64` B | `135,168` | `1,048,576` | Circular event trace |
-| Plane 0 | Triple-buffer slot `0` | `1,183,744` | `1,310,720` | Writer / reader snap |
-| Plane 1 | Triple-buffer slot `1` | `2,494,464` | `1,310,720` | Writer / reader snap |
-| Plane 2 | Triple-buffer slot `2` | `3,805,184` | `1,310,720` | Writer / reader snap |
+| Control & telemetry | `CL0..CL12` (`13 x 128`) | `0x000000` (`0`) | `1,664` | Atomics, flags, epoch |
+| SPSC control ext | `CL13..CL16` (`4 x 128`) | `0x000680` (`1,664`) | `512` | Head/tail cacheline split |
+| Plane control ext | `CL17..CL24` (`8 x 128`) | `0x000880` (`2,176`) | `1,024` | Active plane & FNV-1a |
+| Reserved headroom | `CL25..CL31` (`7 x 128`) | `0x000C80` (`3,200`) | `896` | Free aligned expansion |
+| SPSC Ring | `128` KiB lock-free | `0x001000` (`4,096`) | `131,072` | Worker-to-UI commands |
+| Flight Recorder | `16,384 x 64` B | `0x021000` (`135,168`) | `1,048,576` | Circular event trace |
+| Plane 0 | Triple-buffer slot `0` | `0x121000` (`1,183,744`) | `1,310,720` | Writer / reader snap |
+| Plane 1 | Triple-buffer slot `1` | `0x261000` (`2,494,464`) | `1,310,720` | Writer / reader snap |
+| Plane 2 | Triple-buffer slot `2` | `0x3A1000` (`3,805,184`) | `1,310,720` | Writer / reader snap |
 
-Partition closure: `4,096 + 131,072 + 1,048,576 + 3 x 1,310,720 = 5,115,904` B (`1,249` pages of `4,096` B, `0` B overlap). Readers verify the FNV-1a checksum across plane header and sequence number to drop torn frames without locks.
+Partition closure (`0x000000..0x4E1000`): `4,096 + 131,072 + 1,048,576 + 3 x 1,310,720 = 5,115,904` B (`1,249` pages of `4,096` B, `0` B overlap). Readers verify the FNV-1a checksum across plane header and sequence number to drop torn frames without locks.
 
 </details>
 
 <details>
-<summary><strong>Per-Crate Kani Ledger (17 Crates, 23 Files, 98 Harnesses)</strong></summary>
+<summary><strong>06.7 · Per-Crate Kani Ledger (17 Crates, 23 Files, 98 Harnesses)</strong></summary>
 
 Every harness verifies bounded execution with `0` `kani::assume` calls across all `23` proof files.
 
@@ -357,7 +374,7 @@ Every harness verifies bounded execution with `0` `kani::assume` calls across al
 </details>
 
 <details>
-<summary><strong>46-Scenario Chaos FMEA Fault Catalog (F01..F46)</strong></summary>
+<summary><strong>06.8 · 46-Scenario Chaos FMEA Fault Catalog (F01..F46)</strong></summary>
 
 Deterministic fault-injection coverage verified under [`sim-chaos-fmea/scenarios/`](sim-chaos-fmea/scenarios/) and documented in [`05_CHAOS_FMEA_46_AND_SECURITY_THREAT_MODEL.md`](docs/engineering/05_CHAOS_FMEA_46_AND_SECURITY_THREAT_MODEL.md).
 
@@ -415,7 +432,7 @@ Deterministic fault-injection coverage verified under [`sim-chaos-fmea/scenarios
 <a id="release-ledger"></a>
 
 <details>
-<summary><strong>Release v1.0.0 Cryptographic Verification Certificate (6097605)</strong></summary>
+<summary><strong>06.9 · Release v1.0.0 Cryptographic Verification Certificate (6097605)</strong></summary>
 
 | Artifact | Value / Digest |
 | :--- | :--- |
@@ -437,7 +454,7 @@ sha256sum rust-toolchain.toml sim-chaos-fmea/browser-matrix/playwright.config.ts
 </details>
 
 <details>
-<summary><strong>Canonical Engineering Documentation Index (19/19 Docs)</strong></summary>
+<summary><strong>06.10 · Canonical Engineering Documentation Index (19/19 Docs)</strong></summary>
 
 | Group | Document | Title |
 | :--- | :--- | :--- |
@@ -469,6 +486,7 @@ sha256sum rust-toolchain.toml sim-chaos-fmea/browser-matrix/playwright.config.ts
 ---
 
 <p align="center">
-  Authored by Anonymous Author (Independent Systems Contributor). Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.<br />
+  <code>PLANETARYMESH(7)</code> · Authored by Anonymous Author (Independent Systems Contributor).<br />
+  Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.<br />
   Orbital imagery and Earth textures: NASA Expedition 30 and NASA Visible Earth (Public Domain).
 </p>

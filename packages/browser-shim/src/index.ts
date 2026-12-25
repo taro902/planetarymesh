@@ -64,14 +64,7 @@ export class PlanetaryMeshBrowserRuntime {
 
   public async start(cfg: PlanetaryMeshBootConfig): Promise<LeaseElectionState> {
     const gen = ++this.startGen;
-    if (this.heartbeatTimer !== null) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-    if (this.unsubVisibility !== null) {
-      this.unsubVisibility();
-      this.unsubVisibility = null;
-    }
+    this.teardownActiveRun();
     const id = await generateNonExtractableIdentity();
     if (gen !== this.startGen) return this.election.getState();
     this.identity = id;
@@ -80,30 +73,37 @@ export class PlanetaryMeshBrowserRuntime {
       throw new Error("SAB control page failed invariant validation");
     }
 
-    this.unsubVisibility = this.visibility.subscribe((vs) => {
-      this.pool.broadcastVisibility(vs.hidden);
-    });
-    this.visibility.start();
+    try {
+      this.unsubVisibility = this.visibility.subscribe((vs) => {
+        this.pool.broadcastVisibility(vs.hidden);
+      });
+      this.visibility.start();
 
-    this.heartbeatTimer = setInterval(() => {
-      this.observerChannel.sendTabHeartbeat();
-    }, 5000);
+      this.heartbeatTimer = setInterval(() => {
+        this.observerChannel.sendTabHeartbeat();
+      }, 5000);
 
-    const leaseState = await this.election.elect();
-    if (gen !== this.startGen) return this.election.getState();
-    if (leaseState.role === "primary_leader") {
-      const offscreen =
-        cfg.canvas !== undefined && typeof cfg.canvas.transferControlToOffscreen === "function"
-          ? cfg.canvas.transferControlToOffscreen()
-          : undefined;
-      this.pool.spawnAll(cfg.workers, this.sab, offscreen);
-      await this.transport.connect();
-      if (gen !== this.startGen) {
-        this.transport.close();
-        this.pool.terminateAll();
+      const leaseState = await this.election.elect();
+      if (gen !== this.startGen) return this.election.getState();
+      if (leaseState.role === "primary_leader") {
+        const offscreen =
+          cfg.canvas !== undefined && typeof cfg.canvas.transferControlToOffscreen === "function"
+            ? cfg.canvas.transferControlToOffscreen()
+            : undefined;
+        this.pool.spawnAll(cfg.workers, this.sab, offscreen);
+        await this.transport.connect();
+        if (gen !== this.startGen) {
+          this.transport.close();
+          this.pool.terminateAll();
+        }
       }
+      return leaseState;
+    } catch (err) {
+      if (gen === this.startGen) {
+        this.teardownActiveRun();
+      }
+      throw err;
     }
-    return leaseState;
   }
 
   public getSabHandle(): SabBootstrapHandle | null {
@@ -120,6 +120,11 @@ export class PlanetaryMeshBrowserRuntime {
 
   public stop(): void {
     this.startGen += 1;
+    this.teardownActiveRun();
+    this.observerChannel.close();
+  }
+
+  private teardownActiveRun(): void {
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
@@ -131,7 +136,6 @@ export class PlanetaryMeshBrowserRuntime {
     this.visibility.stop();
     this.pool.terminateAll();
     this.transport.close();
-    this.observerChannel.close();
     this.election.release();
   }
 }

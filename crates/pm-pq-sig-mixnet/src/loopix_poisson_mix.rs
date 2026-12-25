@@ -402,4 +402,31 @@ mod tests {
         assert!(detect_trickle_attack(20, 10, 80));
         Ok(())
     }
+
+    #[test]
+    fn adv_loopix_mix_enforces_capacity_and_trickle_edge_cases() -> Result<(), PqSigMixnetError> {
+        let frame = encode_loopix_wire_frame(
+            1,
+            1,
+            LoopixCellMeta {
+                kind: LoopixPacketKind::RealPayload,
+                hop_remaining: 3,
+                delay_ms: 10,
+                loop_probe_id: 0,
+                body_len: 2,
+            },
+            b"ok",
+            0x11,
+        )?;
+        let mut mix = LoopixMixNode::with_capacity(1);
+        let _ = mix.ingress_cell(0, frame.clone())?;
+        assert_eq!(mix.ingress_cell(1, frame.clone()), Err(PqSigMixnetError::MixBufferFull));
+        let mut bad = frame;
+        bad[32] ^= 1;
+        assert_eq!(decode_loopix_wire_frame(&bad), Err(PqSigMixnetError::InvalidWireHeader));
+        assert!(!detect_trickle_attack(0, 0, 80));
+        assert!(!detect_trickle_attack(10, 8, 80));
+        assert!(detect_trickle_attack(10, 7, 80));
+        Ok(())
+    }
 }

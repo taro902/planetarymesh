@@ -54,6 +54,7 @@ const GPU_BUFFER_USAGE_COPY_DST = 0x0008;
 
 export class WebGpuDeviceBridge {
   private device: GpuDeviceLike | null = null;
+  private initGen = 0;
   private lostListeners: Array<(reason: string) => void> = [];
 
   public getDevice(): GpuDeviceLike | null {
@@ -71,6 +72,7 @@ export class WebGpuDeviceBridge {
   }
 
   public async initialize(powerPreference: "high-performance" | "low-power" = "high-performance"): Promise<WebGpuBootSnapshot> {
+    const gen = ++this.initGen;
     const nav = navigator as unknown as {
       gpu?: {
         requestAdapter(opts?: { powerPreference?: string }): Promise<GpuAdapterLike | null>;
@@ -81,6 +83,9 @@ export class WebGpuDeviceBridge {
     }
 
     const adapter = await nav.gpu.requestAdapter({ powerPreference });
+    if (gen !== this.initGen) {
+      throw new Error("WebGpuDeviceBridge destroyed during initialization");
+    }
     if (adapter === null) {
       throw new Error("WebGPU adapter request returned null");
     }
@@ -101,6 +106,13 @@ export class WebGpuDeviceBridge {
         maxComputeInvocationsPerWorkgroup: Math.min(maxInv, 256),
       },
     });
+    if (gen !== this.initGen) {
+      device.destroy();
+      throw new Error("WebGpuDeviceBridge destroyed during initialization");
+    }
+    if (this.device !== null && this.device !== device) {
+      this.device.destroy();
+    }
     this.device = device;
 
     void device.lost?.then((info) => {
@@ -136,6 +148,7 @@ export class WebGpuDeviceBridge {
   }
 
   public destroy(): void {
+    this.initGen += 1;
     if (this.device !== null) {
       this.device.destroy();
       this.device = null;

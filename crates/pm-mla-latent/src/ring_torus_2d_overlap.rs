@@ -291,4 +291,27 @@ mod tests {
         assert!(sched.fully_overlapped);
         Ok(())
     }
+
+    #[test]
+    fn adv_torus_rejects_zero_dims_oob_coords_and_zero_bw() -> Result<(), MlaLatentError> {
+        assert_eq!(Torus2DTopology::try_new(0, 4), Err(MlaLatentError::InvalidRingTopology));
+        assert_eq!(Torus2DTopology::try_new(4, 0), Err(MlaLatentError::InvalidRingTopology));
+        let topo = Torus2DTopology::try_new(u16::MAX, u16::MAX)?;
+        assert_eq!(topo.next_row_peer(u16::MAX - 1, u16::MAX - 1)?, (u16::MAX - 1, 0));
+        assert_eq!(topo.next_col_peer(u16::MAX - 1, u16::MAX - 1)?, (0, u16::MAX - 1));
+        assert_eq!(topo.next_row_peer(u16::MAX, 0), Err(MlaLatentError::InvalidRingTopology));
+        assert_eq!(
+            compute_overlap_schedule(RING_BLOCK_BYTES, 0, 10, 100),
+            Err(MlaLatentError::ZeroBandwidth)
+        );
+        assert_eq!(
+            Torus2DTopology::required_packets_for_block(100, 0),
+            Err(MlaLatentError::PayloadExceedsMtu)
+        );
+        assert_eq!(
+            Torus2DTopology::required_packets_for_block(100, MLA_TORUS_MAX_DATA_PER_PACKET + 1),
+            Err(MlaLatentError::PayloadExceedsMtu)
+        );
+        Ok(())
+    }
 }

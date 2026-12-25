@@ -68,11 +68,17 @@ pub fn compute_p_eff_q24(branches_m: usize, alpha_q24: u32) -> Result<u32, Eagle
 }
 
 pub fn compute_e_tree_q24(p_eff_q24: u32, gamma: usize) -> u64 {
+    if p_eff_q24 >= Q24_ONE {
+        return u64::from(Q24_ONE).saturating_mul((gamma as u64).saturating_add(1));
+    }
     let mut acc: u64 = u64::from(Q24_ONE);
     let mut term: u32 = Q24_ONE;
     for _ in 0..gamma {
         term = q24_mul(term, p_eff_q24);
-        acc += u64::from(term);
+        if term == 0 {
+            break;
+        }
+        acc = acc.saturating_add(u64::from(term));
     }
     acc
 }
@@ -85,9 +91,11 @@ pub fn evaluate_eagle3_speedup(
 ) -> Result<Eagle3SpeedupMetrics, EagleDisaggError> {
     let p_eff_q24 = compute_p_eff_q24(branches_m, alpha_q24)?;
     let e_tree_q24 = compute_e_tree_q24(p_eff_q24, gamma);
-    let cycle_cost_q24 = u64::from(Q24_ONE) + (gamma as u64) * u64::from(cost_c_q24);
+    let gamma_cost = (gamma as u64).saturating_mul(u64::from(cost_c_q24));
+    let cycle_cost_q24 = u64::from(Q24_ONE).saturating_add(gamma_cost);
     let speedup_q24 = q24_div(e_tree_q24, cycle_cost_q24)?;
-    let speedup_x100 = ((u128::from(e_tree_q24) * 100u128) / u128::from(cycle_cost_q24)) as u32;
+    let speedup_x100_u128 = (u128::from(e_tree_q24) * 100u128) / u128::from(cycle_cost_q24);
+    let speedup_x100 = u32::try_from(speedup_x100_u128).unwrap_or(u32::MAX);
     Ok(Eagle3SpeedupMetrics {
         branches_m,
         gamma,
@@ -279,6 +287,17 @@ mod tests {
         assert_eq!(fb_step.accepted_branch, None);
         assert_eq!(fb_step.emitted_token, 0);
         assert!(fb_step.residual_total_mass > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn evaluate_eagle3_speedup_handles_extreme_gamma_without_hang_or_overflow()
+    -> Result<(), EagleDisaggError> {
+        let sat = evaluate_eagle3_speedup(EAGLE3_BRANCHES_M, usize::MAX, Q24_ONE, u32::MAX)?;
+        assert_eq!(sat.cycle_cost_q24, u64::MAX);
+        assert_eq!(sat.e_tree_q24, u64::MAX);
+        let max_zero_cost = evaluate_eagle3_speedup(EAGLE3_BRANCHES_M, usize::MAX, Q24_ONE, 0)?;
+        assert_eq!(max_zero_cost.speedup_x100, u32::MAX);
         Ok(())
     }
 }

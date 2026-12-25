@@ -29,6 +29,7 @@ export class WorkerPoolSpawner {
     offscreenCanvas?: OffscreenCanvas,
     wasmMemory?: WebAssembly.Memory,
   ): void {
+    this.terminateAll();
     try {
       this.spawnOne("compute", urls.compute, urls.wasmUrl, sab, undefined, wasmMemory);
       this.spawnOne("network", urls.network, urls.wasmUrl, sab, undefined, wasmMemory);
@@ -78,6 +79,11 @@ export class WorkerPoolSpawner {
     canvas?: OffscreenCanvas,
     wasmMemory?: WebAssembly.Memory,
   ): void {
+    const prev = this.workers.get(role);
+    if (prev !== undefined) {
+      prev.terminate();
+      this.workers.delete(role);
+    }
     const worker = new Worker(scriptUrl, { type: "module", name: `pm_${role}` });
     this.workers.set(role, worker);
 

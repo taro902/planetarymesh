@@ -274,4 +274,35 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn adv_lora_pir_wire_rejects_len_mismatch_and_invalid_msg_type() -> Result<(), LoraPirError> {
+        let env = LoraPirWireEnvelope {
+            msg_type: LoraPirMsgType::DpfPirQuery,
+            party_id: 0,
+            shard_count: 8,
+            epoch: 2,
+            norm_or_score: 0,
+            digest: [0x99u8; 32],
+            body_len: 4,
+        };
+        assert_eq!(
+            encode_lora_pir_wire_frame(1, 2, env, &[1, 2, 3]),
+            Err(LoraPirError::PayloadExceedsMtu)
+        );
+        let frame = encode_lora_pir_wire_frame(1, 2, env, &[1, 2, 3, 4])?;
+        let mut bad_type = frame.clone();
+        bad_type[WIRE_HEADER_BYTES + 1] = 0;
+        assert_eq!(
+            decode_lora_pir_wire_frame(&bad_type),
+            Err(LoraPirError::InvalidWireHeader)
+        );
+        let mut bad_pad = frame;
+        bad_pad[WIRE_HEADER_BYTES + 24] = 1;
+        assert_eq!(
+            decode_lora_pir_wire_frame(&bad_pad),
+            Err(LoraPirError::InvalidWireHeader)
+        );
+        Ok(())
+    }
 }

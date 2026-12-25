@@ -24,6 +24,7 @@ export class ObserverReadonlyChannel {
   private readonly peersSeenMs = new Map<string, number>();
   private latestSnapshot: ObserverTelemetrySnapshot | null = null;
   private readonly snapshotListeners: Array<(snap: ObserverTelemetrySnapshot) => void> = [];
+  private closed = false;
 
   public constructor(tabId: string) {
     this.tabId = tabId;
@@ -39,7 +40,7 @@ export class ObserverReadonlyChannel {
 
   public publishTelemetry(snapshot: ObserverTelemetrySnapshot): void {
     this.latestSnapshot = snapshot;
-    if (this.channel === null) {
+    if (this.channel === null || this.closed) {
       return;
     }
     const env: ChannelEnvelope = {
@@ -55,7 +56,7 @@ export class ObserverReadonlyChannel {
     const now = Date.now();
     this.peersSeenMs.set(this.tabId, now);
     this.pruneStaleTabs(now);
-    if (this.channel === null) {
+    if (this.channel === null || this.closed) {
       return;
     }
     const env: ChannelEnvelope = {
@@ -86,6 +87,7 @@ export class ObserverReadonlyChannel {
   }
 
   public close(): void {
+    this.closed = true;
     if (this.channel !== null) {
       this.channel.onmessage = null;
       this.channel.close();
@@ -104,7 +106,7 @@ export class ObserverReadonlyChannel {
     const now = Date.now();
     this.peersSeenMs.set(msg.tabId, Math.min(now, msg.timestampMs));
     this.pruneStaleTabs(now);
-    if (msg.kind === "telemetry_snapshot" && msg.payload !== undefined) {
+    if (msg.kind === "telemetry_snapshot" && typeof msg.payload === "object" && msg.payload !== null) {
       this.latestSnapshot = msg.payload;
       for (const fn of [...this.snapshotListeners]) {
         fn(msg.payload);

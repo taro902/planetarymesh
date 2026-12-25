@@ -199,6 +199,8 @@ impl FlightRecorderDecoder {
             let (dt, n0) = decode_leb128_u64(&encoded[pos..])?;
             pos += n0;
             let (kind, n1) = decode_leb128_u64(&encoded[pos..])?;
+            let metric_kind =
+                u16::try_from(kind).map_err(|_| FlightRecorderError::VarintOverflow)?;
             pos += n1;
             let (zz_dv, n2) = decode_leb128_u64(&encoded[pos..])?;
             pos += n2;
@@ -207,7 +209,7 @@ impl FlightRecorderDecoder {
             self.last_value = self.last_value.wrapping_add(zigzag_decode_i64(zz_dv));
             out[count] = FlightRecorderSample {
                 timestamp_us: self.last_timestamp_us,
-                metric_kind: kind as u16,
+                metric_kind,
                 value: self.last_value,
             };
             count += 1;
@@ -260,5 +262,55 @@ mod tests {
         }; 4];
         assert_eq!(dec.decode_linear_stream(&ring[..total_bytes], &mut decoded), Ok(4));
         assert_eq!(decoded, samples);
+
+        let mut bad_buf = [0u8; 32];
+        let mut n = 0usize;
+        let Ok(n0) = encode_leb128_u64(10, &mut bad_buf[n..]) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        n += n0;
+        let Ok(n1) = encode_leb128_u64(u64::from(u16::MAX) + 1, &mut bad_buf[n..]) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        n += n1;
+        let Ok(n2) = encode_leb128_u64(0, &mut bad_buf[n..]) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        n += n2;
+        let mut bad_dec = FlightRecorderDecoder::new();
+        assert_eq!(
+            bad_dec.decode_linear_stream(&bad_buf[..n], &mut decoded),
+            Err(FlightRecorderError::VarintOverflow)
+        );
+    }
+
+    #[test]
+    fn adv_flight_recorder_rejects_truncated_and_overflow_varints() {
+        assert_eq!(zigzag_decode_i64(zigzag_encode_i64(i64::MIN)), i64::MIN);
+        assert_eq!(zigzag_decode_i64(zigzag_encode_i64(i64::MAX)), i64::MAX);
+        assert_eq!(decode_leb128_u64(&[0x80, 0x80]), Err(FlightRecorderError::TruncatedVarint));
+        assert_eq!(
+            decode_leb128_u64(&[0xFF; 10]),
+            Err(FlightRecorderError::VarintOverflow)
+        );
+        let mut enc = FlightRecorderEncoder::new();
+        let mut bad_ring = [0u8; 30];
+        let sample = FlightRecorderSample {
+            timestamp_us: 1,
+            metric_kind: 1,
+            value: 0,
+        };
+        assert_eq!(
+            enc.record_sample(&mut bad_ring, sample, None),
+            Err(FlightRecorderError::InvalidRingCapacity)
+        );
+        let mut small = [0u8; 1];
+        assert_eq!(
+            encode_leb128_u64(128, &mut small),
+            Err(FlightRecorderError::BufferTooSmall)
+        );
     }
 }

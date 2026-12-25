@@ -290,4 +290,27 @@ mod tests {
         assert!(asn_64500 <= 3);
         assert!(filtered.iter().all(|p| p.measured_rtt_us >= min_physical_fiber_rtt_us(p.claimed_distance_meters)));
     }
+
+    #[test]
+    fn adv_migration_guard_rejects_replay_window_edge_and_wrong_epoch() {
+        let key = [0x33u8; 32];
+        let sid = [0x77u8; 32];
+        let ep = [0x88u8; 32];
+        let mut guard = MigrationReplayGuard::new(sid, 10);
+        let zero_ctr = Migration0RttToken::issue(&key, sid, 10, 0, ep);
+        assert!(!guard.verify_and_consume(&key, &zero_ctr));
+        let wrong_epoch = Migration0RttToken::issue(&key, sid, 11, 1, ep);
+        assert!(!guard.verify_and_consume(&key, &wrong_epoch));
+        let high = Migration0RttToken::issue(&key, sid, 10, 100, ep);
+        assert!(guard.verify_and_consume(&key, &high));
+        let too_old = Migration0RttToken::issue(&key, sid, 10, 36, ep);
+        assert!(!guard.verify_and_consume(&key, &too_old));
+        let edge_ok = Migration0RttToken::issue(&key, sid, 10, 37, ep);
+        assert!(guard.verify_and_consume(&key, &edge_ok));
+        assert!(!guard.verify_and_consume(&key, &edge_ok));
+        let jump_far = Migration0RttToken::issue(&key, sid, 10, 300, ep);
+        assert!(guard.verify_and_consume(&key, &jump_far));
+        assert!(!guard.verify_and_consume(&key, &high));
+        assert!(filter_eclipse_resistant_peers(&[], 0).is_empty());
+    }
 }

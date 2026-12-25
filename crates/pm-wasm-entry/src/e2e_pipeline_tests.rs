@@ -1336,3 +1336,36 @@ fn e2e_tit_for_tat_conservation_under_mixed_churn_and_decay() -> Result<(), TitF
     assert!(ledger.check_conservation_invariant());
     Ok(())
 }
+
+#[test]
+fn adv_e2e_tit_for_tat_and_dcf_boundary_guards() -> Result<(), &'static str> {
+    let mut ledger = TitForTatLedger::new(TitForTatConfig {
+        max_credit_window: 100,
+        max_debt_cap: 50,
+        decay_bps: 10_000,
+        min_reciprocity_bps: 8_000,
+        throttle_floor_bps: 1_000,
+    })
+    .map_err(|_| "cfg")?;
+    ledger.register_peer(1).map_err(|_| "reg")?;
+    assert_eq!(
+        ledger.register_peer(1),
+        Err(TitForTatError::DuplicatePeer)
+    );
+    assert_eq!(
+        ledger.request_compute_consumption(1, 51),
+        Err(TitForTatError::DebtCapExceeded)
+    );
+    let _ = ledger.request_compute_consumption(1, 50).map_err(|_| "consume")?;
+    let _ = ledger.apply_epoch_decay().map_err(|_| "decay")?;
+    ensure(ledger.check_conservation_invariant(), "conservation after full decay")?;
+    ensure(
+        dcf_gen(DCF_DOMAIN_SIZE, 1, [1; 4], [2; 4]).is_err(),
+        "dcf rejects alpha == domain_size",
+    )?;
+    ensure(
+        dcf_gen(0, FSS_P61, [1; 4], [2; 4]).is_err(),
+        "dcf rejects noncanonical beta == P61",
+    )?;
+    Ok(())
+}

@@ -19,6 +19,7 @@ export class VisibilityWakeLockBridge {
   private sentinel: WakeLockSentinelLike | null = null;
   private readonly listeners: Array<(state: VisibilityWakeState) => void> = [];
   private boundHandler: (() => void) | null = null;
+  private lockGen = 0;
 
   public constructor() {
     if (typeof document !== "undefined") {
@@ -63,6 +64,7 @@ export class VisibilityWakeLockBridge {
   }
 
   public stop(): void {
+    this.lockGen += 1;
     if (typeof document !== "undefined" && this.boundHandler !== null) {
       document.removeEventListener("visibilitychange", this.boundHandler);
       this.boundHandler = null;
@@ -78,11 +80,19 @@ export class VisibilityWakeLockBridge {
     if (typeof nav.wakeLock?.request !== "function") {
       return false;
     }
+    const gen = ++this.lockGen;
     try {
       const s = await nav.wakeLock.request("screen");
-      if (this.hidden || (typeof document !== "undefined" && this.boundHandler === null)) {
+      if (
+        gen !== this.lockGen ||
+        this.hidden ||
+        (typeof document !== "undefined" && this.boundHandler === null)
+      ) {
         void s.release().catch(() => undefined);
         return false;
+      }
+      if (this.sentinel !== null && this.sentinel !== s && !this.sentinel.released) {
+        void this.sentinel.release().catch(() => undefined);
       }
       this.sentinel = s;
       s.addEventListener?.("release", () => {

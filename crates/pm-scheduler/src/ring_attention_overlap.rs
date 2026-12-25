@@ -97,7 +97,12 @@ pub const fn compute_ring_overlap(
     if t_comm_us == 0 {
         return Err(RingOverlapError::InvalidParameter);
     }
-    let headroom_q824 = (((t_comp_us as u128) << 24) / (t_comm_us as u128)) as u64;
+    let headroom_u128 = ((t_comp_us as u128) << 24) / (t_comm_us as u128);
+    let headroom_q824 = if headroom_u128 > (u64::MAX as u128) {
+        u64::MAX
+    } else {
+        headroom_u128 as u64
+    };
     let full_overlap = t_comp_us >= t_comm_us;
     let overlap_q824 = if full_overlap {
         Q824_ONE
@@ -129,12 +134,14 @@ pub fn build_ring_schedule(
     if num_nodes == 0 || node_id >= num_nodes {
         return Err(RingOverlapError::InvalidParameter);
     }
-    let send_to = (node_id + 1) % num_nodes;
-    let recv_from = (node_id + num_nodes - 1) % num_nodes;
+    let n64 = u64::from(num_nodes);
+    let id64 = u64::from(node_id);
+    let send_to = ((id64 + 1) % n64) as u32;
+    let recv_from = ((id64 + n64 - 1) % n64) as u32;
     let mut plan = Vec::with_capacity(num_nodes as usize);
     let mut step = 0u32;
     while step < num_nodes {
-        let kv_owner = (node_id + num_nodes - step) % num_nodes;
+        let kv_owner = ((id64 + n64 - u64::from(step)) % n64) as u32;
         plan.push(RingStepAssignment {
             step,
             compute_kv_owner: kv_owner,
@@ -318,6 +325,38 @@ mod tests {
         ensure(MAX_WIRE_FRAME < IPV6_MIN_MTU)?;
         let (dec_hdr, dec_data) = decode_ring_kv_wire(&wire[..n])?;
         ensure(dec_hdr == hdr)?;
-        ensure(dec_data == payload.as_slice())
+        ensure(dec_data == payload.as_slice())?;
+        let extreme = compute_ring_overlap(DeviceLinkSpec {
+            profile: DeviceProfile::DesktopFiber,
+            flops_per_sec: 1,
+            bits_per_sec: u64::MAX,
+            latency_us: 1,
+        })?;
+        ensure(extreme.headroom_q824 == u64::MAX && extreme.full_overlap)
+    }
+
+    #[test]
+    fn adv_ring_overlap_rejects_zero_rates_and_invalid_node_id() {
+        assert_eq!(
+            compute_ring_overlap(DeviceLinkSpec {
+                profile: DeviceProfile::Mobile5g,
+                flops_per_sec: 0,
+                bits_per_sec: 1_000,
+                latency_us: 1,
+            }),
+            Err(RingOverlapError::InvalidParameter)
+        );
+        assert_eq!(
+            compute_ring_overlap(DeviceLinkSpec {
+                profile: DeviceProfile::Mobile5g,
+                flops_per_sec: 1_000,
+                bits_per_sec: 0,
+                latency_us: 1,
+            }),
+            Err(RingOverlapError::InvalidParameter)
+        );
+        assert_eq!(build_ring_schedule(0, 0), Err(RingOverlapError::InvalidParameter));
+        assert_eq!(build_ring_schedule(4, 4), Err(RingOverlapError::InvalidParameter));
+        assert_eq!(decode_ring_kv_wire(&[0u8; 4]), Err(RingOverlapError::InvalidWireFrame));
     }
 }

@@ -45,26 +45,35 @@ export class WebTransportBootstrapClient {
     const gen = ++this.connectGen;
     const g = globalThis as unknown as { WebTransport?: WebTransportCtor };
     if (typeof g.WebTransport === "function") {
+      let wt: WebTransportLike | null = null;
       try {
-        const wt = new g.WebTransport(this.cfg.webtransportUrl);
+        wt = new g.WebTransport(this.cfg.webtransportUrl);
+        void wt.closed?.catch?.(() => undefined);
         await wt.ready;
         if (gen !== this.connectGen) {
           wt.close();
           return this.mode;
         }
+        const writer = wt.datagrams.writable.getWriter();
         this.transport = wt;
-        this.writer = wt.datagrams.writable.getWriter();
+        this.writer = writer;
         this.mode = "webtransport_h3";
         void this.pumpIncomingDatagrams(wt.datagrams.readable);
         return this.mode;
       } catch {
-        if (gen === this.connectGen) {
-          this.transport = null;
-          this.writer = null;
+        if (wt !== null && this.transport !== wt) {
+          wt.close();
         }
+        if (gen !== this.connectGen) {
+          return this.mode;
+        }
+        this.transport = null;
+        this.writer = null;
       }
     }
-    this.mode = "http2_fallback";
+    if (gen === this.connectGen) {
+      this.mode = "http2_fallback";
+    }
     return this.mode;
   }
 

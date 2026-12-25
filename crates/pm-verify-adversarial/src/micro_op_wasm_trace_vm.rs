@@ -186,7 +186,7 @@ pub fn execute_single_micro_op(
         }
         TraceOpcode::PadTo64 => {
             let logical = state.regs[src_a];
-            state.regs[dst] = logical.div_ceil(64) * 64;
+            state.regs[dst] = logical.div_ceil(64).saturating_mul(64);
         }
         TraceOpcode::BlockedEllpackSpmm | TraceOpcode::WavefrontCompact => {
             state.regs[dst] = state.regs[src_a].wrapping_add(state.regs[src_b]);
@@ -213,4 +213,71 @@ pub fn hash_vm_state(state: &TraceVmState) -> [u8; 32] {
         i += 1;
     }
     tr.challenge_bytes(b"state_root")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad_to_64_saturates_near_u64_max() {
+        let mut st = TraceVmState::new();
+        st.regs[0] = u64::MAX;
+        let inst = TraceInstruction {
+            opcode: TraceOpcode::PadTo64 as u8,
+            flags: 0,
+            dst_reg: 1,
+            src_reg_a: 0,
+            src_reg_b: 0,
+            imm0: 0,
+            imm1: 0,
+        };
+        let Ok(out) = execute_single_micro_op(st, inst) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(out.regs[1], u64::MAX);
+    }
+
+    #[test]
+    fn adv_trace_vm_rejects_unknown_op_oob_reg_and_post_halt() {
+        let st = TraceVmState::new();
+        let bad_op = TraceInstruction {
+            opcode: 200,
+            flags: 0,
+            dst_reg: 0,
+            src_reg_a: 0,
+            src_reg_b: 0,
+            imm0: 0,
+            imm1: 0,
+        };
+        assert_eq!(execute_single_micro_op(st, bad_op), Err(TraceVmError::UnknownOpcode(200)));
+        let bad_reg = TraceInstruction {
+            opcode: TraceOpcode::Nop as u8,
+            flags: 0,
+            dst_reg: TRACE_REG_COUNT as u16,
+            src_reg_a: 0,
+            src_reg_b: 0,
+            imm0: 0,
+            imm1: 0,
+        };
+        assert_eq!(
+            execute_single_micro_op(st, bad_reg),
+            Err(TraceVmError::RegisterOutOfBounds(TRACE_REG_COUNT as u16))
+        );
+        let halt = TraceInstruction {
+            opcode: TraceOpcode::Halt as u8,
+            flags: 0,
+            dst_reg: 0,
+            src_reg_a: 0,
+            src_reg_b: 0,
+            imm0: 0,
+            imm1: 0,
+        };
+        let Ok(halted) = execute_single_micro_op(st, halt) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(execute_single_micro_op(halted, halt), Err(TraceVmError::AlreadyHalted));
+    }
 }

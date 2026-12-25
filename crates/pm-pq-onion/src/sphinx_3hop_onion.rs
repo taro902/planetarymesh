@@ -478,4 +478,29 @@ mod tests {
         let restored = SabCl16PqOnionTelemetry::read_from_sab_cl16(&sab)?;
         ensure(restored == telemetry)
     }
+
+    #[test]
+    fn adv_sphinx_rejects_bad_length_wrong_secret_and_extra_peel() -> Result<(), PqOnionError> {
+        let hops = [
+            SphinxHopSecret { next_hop_id: 1, flags: 1, shared_secret: [0x10; 32] },
+            SphinxHopSecret { next_hop_id: 2, flags: 1, shared_secret: [0x20; 32] },
+            SphinxHopSecret { next_hop_id: 3, flags: 0xFF, shared_secret: [0x30; 32] },
+        ];
+        ensure(
+            wrap_sphinx_3hop(1, 1, [0x44; 32], &hops, &[0u8; 25])
+                == Err(PqOnionError::PayloadTooLarge),
+        )?;
+        ensure(
+            wrap_sphinx_3hop(1, 1, [0x44; 32], &hops, &[0u8; SPHINX_MAX_BODY_BYTES + 24])
+                == Err(PqOnionError::PayloadTooLarge),
+        )?;
+        let mut pkt = wrap_sphinx_3hop(1, 1, [0x44; 32], &hops, &[0x5Au8; 24])?;
+        ensure(
+            peel_sphinx_hop(&mut pkt, &[0x99; 32]) == Err(PqOnionError::MacVerificationFailed),
+        )?;
+        let _ = peel_sphinx_hop(&mut pkt, &hops[0].shared_secret)?;
+        let _ = peel_sphinx_hop(&mut pkt, &hops[1].shared_secret)?;
+        let _ = peel_sphinx_hop(&mut pkt, &hops[2].shared_secret)?;
+        ensure(peel_sphinx_hop(&mut pkt, &hops[2].shared_secret).is_err())
+    }
 }

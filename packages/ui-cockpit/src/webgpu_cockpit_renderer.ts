@@ -131,16 +131,17 @@ export class WebGpuCockpitRenderer {
     let dv: GpuDeviceLike | null = null, uB: GpuBufferLike | null = null, oB: GpuBufferLike | null = null;
     const fail = (): boolean => (uB?.destroy(), oB?.destroy(), dv && this.dv !== dv && dv.destroy(), false);
     try {
-      const ad = await g.requestAdapter(); if (!ad) return false;
+      const ad = await g.requestAdapter(); if (!ad || this.dd) return false;
       dv = await ad.requestDevice({ requiredFeatures: ad.features.has("timestamp-query") ? ["timestamp-query"] : [] });
       const dr = dv;
       if (this.dd || !dr.createShaderModule || !dr.createRenderPipeline || !dr.createBindGroupLayout || !dr.createPipelineLayout || !dr.createBindGroup || !dr.queue.writeBuffer) return fail();
-      dr.addEventListener?.("uncapturederror", (e: Event) => (e.preventDefault(), this.drop("err")));
+      dr.addEventListener?.("uncapturederror", (e: Event) => (e.preventDefault(), !this.dd && this.dv === dr && this.drop("err")));
       void dr.lost?.then((i) => !this.dd && this.dv === dr && this.drop(i.reason || "lost"), () => undefined);
       const [wG, wO] = await Promise.all(["pass_02_globe_projection.wgsl", "pass_05_telemetry_overlays.wgsl"].map(async (n) => { try { const r = await fetch(this.sB + "/" + n); return r.ok ? await r.text() : null; } catch { return null; } }));
       if (!wG || !wO) return fail();
       const mG = dr.createShaderModule({ code: wG }), mO = dr.createShaderModule({ code: wO });
       for (const m of [mG, mO]) if (m.getCompilationInfo && (await m.getCompilationInfo()).messages.some((x) => x.type === "error")) return fail();
+      if (this.dd) return fail();
       const fmt = g.getPreferredCanvasFormat?.() ?? "bgra8unorm", rc = aux.getContext("webgpu") as unknown as GpuCanvasContextLike | null; if (!rc) return fail();
       uB = dr.createBuffer({ size: 192, usage: 0x48 }); oB = dr.createBuffer({ size: MAX_OVERLAY_PRIMITIVES * 64, usage: 0x88 });
       const e0 = { binding: 0, visibility: 3, buffer: { type: "uniform" } }, lG = dr.createBindGroupLayout({ entries: [e0] }), lO = dr.createBindGroupLayout({ entries: [e0, { binding: 1, visibility: 3, buffer: { type: "read-only-storage" } }] });
@@ -178,7 +179,7 @@ export class WebGpuCockpitRenderer {
   }
   private gStep(inp: RendererRenderInput): void {
     const { dv, gc, uB, oB } = this; if (!dv || !gc || !uB || !oB || !dv.queue.writeBuffer) return;
-    const c = inp.camera, ex = sn(c.yawRad) * cs(c.pitchRad) * c.distance, ey = sn(c.pitchRad) * c.distance, ez = cs(c.yawRad) * cs(c.pitchRad) * c.distance;
+    const c = inp.camera, y = Number.isFinite(c.yawRad) ? c.yawRad : 0.45, p = Number.isFinite(c.pitchRad) ? c.pitchRad : 0.34, ds = Number.isFinite(c.distance) ? c.distance : 2.75, ex = sn(y) * cs(p) * ds, ey = sn(p) * ds, ez = cs(y) * cs(p) * ds;
     mat4PerspectiveWebGpu(this.pM, 0.82, this.cw / mx(1, this.ch), 0.1, 40); mat4LookAt(this.vM, ex, ey, ez, 0, 0, 0); mat4Mul(this.vp, this.pM, this.vM); mat4Invert(this.iv, this.vp);
     this.uD.set(this.vp, 0); this.uD.set(this.iv, 16); this.uD.set([ex, ey, ez, inp.lensId === 1 ? 0.85 : c.projBlend, this.cw, this.ch, inp.timeSec, this.dp, inp.pointerXNorm, inp.pointerYNorm, inp.lensId, inp.pointerActive ? 1 : 0, this.gv.currentAgentCount(), 0, 0, 0], 32);
     dv.queue.writeBuffer(uB, 0, this.uD); this.ob.buildForLens(inp.lensId, inp.cl0To12); if (this.ob.count > 0) dv.queue.writeBuffer(oB, 0, this.ob.data);

@@ -364,4 +364,45 @@ mod tests {
         assert_eq!(decode_silent_ot_wire_frame(&frame[..10]), Err(MpcFssError::InvalidWireHeader));
         Ok(())
     }
+
+    #[test]
+    fn adv_silent_ot_wire_rejects_all_header_bitflips_and_short_batches() -> Result<(), MpcFssError> {
+        let delta = [1u32, 2, 3, 4];
+        let base3 = [
+            generate_base_cot_pair(delta, [5; 4], 0),
+            generate_base_cot_pair(delta, [6; 4], 1),
+            generate_base_cot_pair(delta, [7; 4], 0),
+        ];
+        assert_eq!(
+            expand_dealerless_silent_ot(delta, &base3, 8, 1),
+            Err(MpcFssError::InvalidBatchSize)
+        );
+        let base4 = [
+            base3[0],
+            base3[1],
+            base3[2],
+            generate_base_cot_pair(delta, [8; 4], 1),
+        ];
+        assert_eq!(
+            expand_dealerless_silent_ot(delta, &base4, 0, 1),
+            Err(MpcFssError::InvalidBatchSize)
+        );
+        let hdr = SilentOtWireHeader {
+            phase_tag: 1,
+            batch_index: 2,
+            expanded_count: 16,
+            data_len: 4,
+            audit_digest: [0x33; 8],
+        };
+        let frame = encode_silent_ot_wire_frame(10, 20, hdr, &[9, 8, 7, 6])?;
+        for idx in 0..28usize {
+            let mut bad = frame.clone();
+            bad[idx] ^= 0x80;
+            assert_eq!(decode_silent_ot_wire_frame(&bad), Err(MpcFssError::InvalidWireHeader));
+        }
+        let mut bad_sub = frame;
+        bad_sub[WIRE_HEADER_BYTES] ^= 1;
+        assert_eq!(decode_silent_ot_wire_frame(&bad_sub), Err(MpcFssError::InvalidWireHeader));
+        Ok(())
+    }
 }

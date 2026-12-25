@@ -64,8 +64,18 @@ pub const fn q824_mul_trunc(a: i64, b: i64) -> i64 {
     let neg = (a < 0) ^ (b < 0);
     let ua = a.unsigned_abs() as u128;
     let ub = b.unsigned_abs() as u128;
-    let mag = ((ua * ub) >> 24) as i64;
-    if neg { -mag } else { mag }
+    let raw_mag = (ua * ub) >> 24;
+    if neg {
+        if raw_mag >= (i64::MIN.unsigned_abs() as u128) {
+            i64::MIN
+        } else {
+            -(raw_mag as i64)
+        }
+    } else if raw_mag >= (i64::MAX as u128) {
+        i64::MAX
+    } else {
+        raw_mag as i64
+    }
 }
 
 #[inline]
@@ -368,5 +378,8 @@ mod tests {
         assert!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 2, 1).is_some());
         assert_eq!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 0, 1), None);
         assert_eq!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 2, 0), None);
+        assert_eq!(q824_mul_trunc(-(1i64 << 62), 1i64 << 25), i64::MIN);
+        assert_eq!(q824_mul_trunc(1i64 << 62, 1i64 << 25), i64::MAX);
+        assert_eq!(q824_mul_trunc(i64::MIN, i64::MIN), i64::MAX);
     }
 }

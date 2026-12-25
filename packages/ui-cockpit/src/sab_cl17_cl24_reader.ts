@@ -266,6 +266,6 @@ export class SabCl17Cl24Reader {
       ok = ((this.at ? Atomics.load(this.a, b + 22) : this.a[b + 22]) >>> 0) === (h >>> 0);
     }
     d.magic = s[0]; d.version = s[1]; d.checksumOk = ok; d.valid = s[0] === mg && s[1] === 1 && ok;
-    for (let i = 0; i < ks.length; i++) d[ks[i]] = s[2 + i];
+    if (ok) for (let i = 0; i < ks.length; i++) d[ks[i]] = s[2 + i];
   }
 }

@@ -77,7 +77,9 @@ impl DisaggregatedMeshRouter {
             .filter(|n| {
                 n.role == role
                     && n.alive
-                    && n.used_pages.saturating_add(needed_pages) <= n.max_pages
+                    && n.used_pages
+                        .checked_add(needed_pages)
+                        .is_some_and(|next| next <= n.max_pages)
             })
             .min_by_key(|n| (n.used_pages, n.rtt_ms, n.node_id))
             .map(|n| n.node_id)
@@ -504,6 +506,64 @@ mod tests {
         );
         router.mark_node_failed(10)?;
         router.abort_failed_session(7)?;
+        assert!(router.check_all_pool_invariants());
+        Ok(())
+    }
+
+    #[test]
+    fn select_best_node_rejects_u32_overflow_capacity() {
+        let mut router = DisaggregatedMeshRouter::new();
+        router.register_node(PoolNode {
+            node_id: 1,
+            role: PoolRole::PrefillFiber,
+            alive: true,
+            used_pages: 10,
+            max_pages: u32::MAX,
+            bw_mbps: 1_000,
+            rtt_ms: 4,
+        });
+        assert_eq!(
+            router.start_prefill(99, u32::MAX),
+            Err(EagleDisaggError::NodeUnavailable)
+        );
+    }
+
+    #[test]
+    fn adv_router_rejects_invalid_transitions_and_preserves_invariants() -> Result<(), EagleDisaggError> {
+        let mut router = DisaggregatedMeshRouter::new();
+        router.register_node(PoolNode {
+            node_id: 1,
+            role: PoolRole::PrefillFiber,
+            alive: true,
+            used_pages: 0,
+            max_pages: 4,
+            bw_mbps: 1_000,
+            rtt_ms: 4,
+        });
+        assert_eq!(
+            router.start_prefill(1, 0),
+            Err(EagleDisaggError::InvalidSessionTransition)
+        );
+        assert_eq!(
+            router.begin_handoff(999),
+            Err(EagleDisaggError::SessionNotFound)
+        );
+        let _ = router.start_prefill(1, 2)?;
+        assert_eq!(
+            router.begin_handoff(1),
+            Err(EagleDisaggError::InvalidSessionTransition)
+        );
+        assert_eq!(router.record_prefill_page(1)?, 1);
+        assert_eq!(
+            router.start_prefill(1, 2),
+            Err(EagleDisaggError::InvalidSessionTransition)
+        );
+        assert_eq!(
+            router.abort_failed_session(1),
+            Err(EagleDisaggError::InvalidSessionTransition)
+        );
+        router.mark_node_failed(1)?;
+        router.abort_failed_session(1)?;
         assert!(router.check_all_pool_invariants());
         Ok(())
     }

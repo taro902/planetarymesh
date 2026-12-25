@@ -5,7 +5,7 @@ export class OverlayBatchBuilder {
   readonly data = new Float32Array(3072); count = 0;
   reset(): void { this.count = 0; }
   private p(x0: number, y0: number, x1: number, y1: number, r: number, g: number, b: number, a: number, f: number, k: number, bp = 1, cy = 1, ba = 1): void {
-    if (this.count < 192) this.data.set([x0, y0, x1, y1, r, g, b, a, 0.121569, 0.152941, 0.2, ba, f, k, bp, cy], this.count++ * 16);
+    if (this.count < 192) this.data.set([x0, y0, x1, y1, r, g, b, a, 0.121569, 0.152941, 0.2, ba, Number.isFinite(f) ? f : 0, k, bp, cy], this.count++ * 16);
   }
   private bx(x0: number, y0: number, x1: number, y1: number, a = 0.92): void { this.p(x0, y0, x1, y1, 0.0627, 0.0784, 0.102, a, 1, 0); }
   buildForLens(id: number, f: TelemetryFrame): void {
@@ -15,7 +15,7 @@ export class OverlayBatchBuilder {
       for (let i = 0, x = -0.94; i < 8; i++, x += 0.072) { const eq = f.dagEquivocationsSlashed > 0 && i === 7; this.p(x, 0.74, x + 0.058, 0.91, eq ? 0.8353 : 0, eq ? 0.3686 : 0.4471, eq ? 0 : 0.698, 0.92, M.max(0.15, ((f.dagCommittedWave + i * 3) % 10) / 10), 1, 1, 0.67); }
     } else if (id === 2) {
       this.bx(-0.96, 0.68, 0.24, 0.94);
-      for (let e = 0, bw = 1.16 / 64, mc = M.max(2, f.moeMaxExpertLoad); e < 64; e++) { const x = -0.94 + e * bw; this.p(x, 0.7, x + bw * 0.78, 0.91, 0.3373, 0.7059, 0.9137, 0.95, M.max(0.08, M.min(1, ((e * 17 + f.moeBatchesRouted) % (mc + 1)) / mc)), 1, 0.5, 0.95, 0.4); }
+      for (let e = 0, bw = 1.16 / 64, mc = M.max(2, Number.isFinite(f.moeMaxExpertLoad) ? f.moeMaxExpertLoad : 2); e < 64; e++) { const x = -0.94 + e * bw; this.p(x, 0.7, x + bw * 0.78, 0.91, 0.3373, 0.7059, 0.9137, 0.95, M.max(0.08, M.min(1, ((e * 17 + f.moeBatchesRouted) % (mc + 1)) / mc)), 1, 0.5, 0.95, 0.4); }
     } else if (id === 3) {
       const ok = !f.mpcMacForgeries; this.bx(-0.96, 0.74, -0.32, 0.94);
       this.p(-0.94, 0.85, -0.34, 0.91, 0.8, 0.4745, 0.6549, 0.95, M.min(1, (f.ivcLastProofBytes || 25624) / 32768), 2);

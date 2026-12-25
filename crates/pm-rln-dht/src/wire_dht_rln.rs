@@ -200,4 +200,34 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn adv_dht_rln_wire_rejects_oversize_body_and_invalid_msg_type() -> Result<(), RlnDhtError> {
+        let sig = generate_rln_signal(777, 1, b"adv-rln")?;
+        let max_body = [0xABu8; DHT_RLN_MAX_BODY_BYTES];
+        let env = DhtRlnWireEnvelope {
+            msg_type: DhtRlnMsgType::SybilSlashProof,
+            target_id: NodeId256([0x11u8; 32]),
+            signal: sig,
+            body_len: DHT_RLN_MAX_BODY_BYTES as u16,
+        };
+        let frame = encode_dht_rln_wire_frame(9, 1, env, &max_body)?;
+        assert_eq!(frame.len(), WIRE_MAX_FRAME_BYTES);
+        let mut bad_msg = frame.clone();
+        bad_msg[WIRE_HEADER_BYTES + 1] = 9;
+        assert_eq!(decode_dht_rln_wire_frame(&bad_msg), Err(RlnDhtError::InvalidWireHeader));
+        let mut bad_sub = frame;
+        bad_sub[WIRE_HEADER_BYTES] ^= 0xFF;
+        assert_eq!(decode_dht_rln_wire_frame(&bad_sub), Err(RlnDhtError::InvalidWireHeader));
+        let over = [0u8; DHT_RLN_MAX_BODY_BYTES + 1];
+        let over_env = DhtRlnWireEnvelope {
+            body_len: over.len() as u16,
+            ..env
+        };
+        assert_eq!(
+            encode_dht_rln_wire_frame(9, 1, over_env, &over),
+            Err(RlnDhtError::PayloadExceedsMtu)
+        );
+        Ok(())
+    }
 }

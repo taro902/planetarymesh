@@ -55,7 +55,12 @@ impl DefconCircuitBreaker {
         if self.audited_in_window == 0 {
             return 0;
         }
-        ((self.faults_in_window.saturating_mul(10_000)) / self.audited_in_window) as u32
+        let bps = ((self.faults_in_window as u128) * 10_000u128) / (self.audited_in_window as u128);
+        if bps > (u32::MAX as u128) {
+            u32::MAX
+        } else {
+            bps as u32
+        }
     }
 
     #[must_use]
@@ -136,5 +141,12 @@ mod tests {
         assert_eq!(a2.level, DefconLevel::Defcon2CircuitTripped);
         assert!(a2.freeze_outer_aggregation);
         assert_eq!(cb.trip_count(), 1);
+        let max_cb = DefconCircuitBreaker {
+            audited_in_window: u64::MAX,
+            faults_in_window: u64::MAX,
+            level: DefconLevel::Defcon2CircuitTripped,
+            trip_count: 1,
+        };
+        assert_eq!(max_cb.fault_rate_bps(), 10_000);
     }
 }

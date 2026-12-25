@@ -112,7 +112,8 @@ export class OffscreenCanvasRenderLoop {
       this.sab.ctrlI32[CTRL_WORD_HIST_ACTIVE_SLOT] = histSlot;
     }
 
-    const gpuUs = this.executePasses(acquired.readPlane, surface, this.lodLevel, histSlot);
+    const rawGpuUs = this.executePasses(acquired.readPlane, surface, this.lodLevel, histSlot);
+    const gpuUs = Number.isFinite(rawGpuUs) && rawGpuUs >= 0 ? rawGpuUs : VIZ_FRAME_BUDGET_US;
     this.lastGpuUs = gpuUs;
     this.updatePidScaleAndLod(gpuUs);
 

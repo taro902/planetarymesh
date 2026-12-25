@@ -35,6 +35,9 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
   const msg = ev.data;
   if (msg.type === "pm_init") {
     const gen = ++initGen;
+    opfsBridge.close();
+    gpuBridge.destroy();
+    gpuSnap = null;
     const init = msg as WorkerInitPayload;
     sabHandle = attachExistingSab(init.sab);
     void (async () => {

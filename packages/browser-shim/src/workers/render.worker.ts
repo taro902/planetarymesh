@@ -31,10 +31,23 @@ function readHeartbeatWord(handle: SabBootstrapHandle): number {
   return raw >>> 0;
 }
 
+function cleanupActive(): void {
+  if (unsubLost !== null) {
+    unsubLost();
+    unsubLost = null;
+  }
+  if (renderLoop !== null) {
+    renderLoop.stop();
+    renderLoop = null;
+  }
+  gpuBridge.destroy();
+}
+
 self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
   const msg = ev.data;
   if (msg.type === "pm_init") {
     const gen = ++initGen;
+    cleanupActive();
     const init = msg as WorkerInitPayload;
     sabHandle = attachExistingSab(init.sab);
     void (async () => {
@@ -100,6 +113,7 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
         });
       } catch {
         if (gen === initGen) {
+          cleanupActive();
           self.postMessage({
             type: "pm_render_ready",
             headless: true,
@@ -127,14 +141,6 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
 
   if (msg.type === "pm_stop") {
     initGen += 1;
-    if (unsubLost !== null) {
-      unsubLost();
-      unsubLost = null;
-    }
-    if (renderLoop !== null) {
-      renderLoop.stop();
-      renderLoop = null;
-    }
-    gpuBridge.destroy();
+    cleanupActive();
   }
 };

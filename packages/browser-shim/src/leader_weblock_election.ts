@@ -21,6 +21,7 @@ export class LeaderWebLockElection {
   private acquiredAtMs = 0;
   private releaseResolver: (() => void) | null = null;
   private abortController: AbortController | null = null;
+  private electionGen = 0;
   private readonly listeners: Array<(state: LeaseElectionState) => void> = [];
 
   public getRole(): TabLeadershipRole {
@@ -49,6 +50,7 @@ export class LeaderWebLockElection {
     if (this.abortController !== null || this.releaseResolver !== null) {
       this.release();
     }
+    const gen = ++this.electionGen;
     const locks = this.getLocksApi();
     if (locks === null) {
       this.role = "primary_leader";
@@ -62,6 +64,9 @@ export class LeaderWebLockElection {
       PRIMARY_WEBLOCK_NAME,
       { mode: "exclusive", ifAvailable: true },
       (lock) => {
+        if (gen !== this.electionGen) {
+          return;
+        }
         if (lock === null) {
           this.role = "readonly_observer";
           this.notify();
@@ -71,19 +76,23 @@ export class LeaderWebLockElection {
         this.role = "primary_leader";
         this.acquiredAtMs = Date.now();
         this.notify();
+        if (gen !== this.electionGen) {
+          return;
+        }
         return new Promise<void>((resolve) => {
           this.releaseResolver = resolve;
         });
       },
     );
 
-    if (!grantedImmediately) {
-      this.startStandbyPromotion(locks);
+    if (!grantedImmediately && gen === this.electionGen) {
+      this.startStandbyPromotion(locks, gen);
     }
     return this.getState();
   }
 
   public release(): void {
+    this.electionGen += 1;
     if (this.abortController !== null) {
       this.abortController.abort();
       this.abortController = null;
@@ -97,25 +106,34 @@ export class LeaderWebLockElection {
     this.notify();
   }
 
-  private startStandbyPromotion(locks: NavigatorLocksLike): void {
-    this.abortController = new AbortController();
+  private startStandbyPromotion(locks: NavigatorLocksLike, gen: number): void {
+    const ac = new AbortController();
+    this.abortController = ac;
     void locks
       .request(
         PRIMARY_WEBLOCK_NAME,
-        { mode: "exclusive", signal: this.abortController.signal },
+        { mode: "exclusive", signal: ac.signal },
         (lock) => {
-          if (lock === null) {
+          if (lock === null || gen !== this.electionGen || ac.signal.aborted) {
             return;
           }
           this.role = "primary_leader";
           this.acquiredAtMs = Date.now();
           this.notify();
+          if (gen !== this.electionGen || ac.signal.aborted) {
+            return;
+          }
           return new Promise<void>((resolve) => {
             this.releaseResolver = resolve;
           });
         },
       )
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.abortController === ac) {
+          this.abortController = null;
+        }
+      });
   }
 
   private getLocksApi(): NavigatorLocksLike | null {

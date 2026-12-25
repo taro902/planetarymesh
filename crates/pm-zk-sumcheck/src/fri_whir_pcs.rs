@@ -450,4 +450,35 @@ mod tests {
         let mut tv_bad = FiatShamirTranscript::new(b"fri-test");
         assert!(!fri_verify_with_params(&state.commitment, &bad_proof, 56, 8, &mut tv_bad));
     }
+
+    #[test]
+    fn adv_fri_rejects_subgroup_eval_point_and_bad_query_count() {
+        assert!(fri_commit(&[Ext2::ONE; 3]).is_none());
+        assert!(fri_commit(&[Ext2::ONE; 6]).is_none());
+        let coeffs: Vec<Ext2> = (0u64..16).map(|i| Ext2::new(i + 1, i * 2 + 3)).collect();
+        let Some(state) = fri_commit(&coeffs) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        let mut tp = FiatShamirTranscript::new(b"fri-adv");
+        assert!(fri_open_with_params(&state, Ext2::ONE, 8, 4, &mut tp).is_none());
+
+        let z = Ext2::new(17, 29);
+        let Some(proof) = fri_open_with_params(&state, z, 8, 4, &mut tp) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        let mut tv_wrong_q = FiatShamirTranscript::new(b"fri-adv");
+        assert!(!fri_verify_with_params(&state.commitment, &proof, 7, 4, &mut tv_wrong_q));
+
+        let mut bad_root = state.commitment.clone();
+        bad_root.root[0] ^= 0x01;
+        let mut tv_bad_root = FiatShamirTranscript::new(b"fri-adv");
+        assert!(!fri_verify_with_params(&bad_root, &proof, 8, 4, &mut tv_bad_root));
+
+        let mut bad_const = proof.clone();
+        bad_const.final_const = bad_const.final_const.add(Ext2::ONE);
+        let mut tv_bad_c = FiatShamirTranscript::new(b"fri-adv");
+        assert!(!fri_verify_with_params(&state.commitment, &bad_const, 8, 4, &mut tv_bad_c));
+    }
 }

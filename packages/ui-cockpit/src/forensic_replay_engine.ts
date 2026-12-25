@@ -15,7 +15,7 @@ export class ForensicReplayEngine {
   public seekSlot(s: number): FlightRecorderEvent { return readFlightSlot(this.a, this.at, this.bw, s, createReusableFlightEvent()); }
   public seekByFrameSeq(tq: number): FlightRecorderEvent | null {
     const t = tq >>> 0; if (!t) return null;
-    for (let s = 0; s < 16384; s++) { const w = this.bw + s * 16; if (((this.at ? Atomics.load(this.a, w) : this.a[w]) >>> 0) === t) return this.seekSlot(s); }
+    for (let s = 0; s < 16384; s++) { const w = this.bw + s * 16; if (((this.at ? Atomics.load(this.a, w) : this.a[w]) >>> 0) === t) { const e = this.seekSlot(s); if (e.frameSeq === t) return e; } }
     return null;
   }
   public computeFrameChecksum(e: FlightRecorderEvent): number {

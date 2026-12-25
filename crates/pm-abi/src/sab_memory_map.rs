@@ -898,4 +898,51 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn adv_sab_backing_and_header_rejection_boundaries() {
+        assert_eq!(
+            validate_sab_backing(0, SAB_TOTAL_BYTES),
+            Err(SabLayoutError::NullBasePointer)
+        );
+        assert_eq!(
+            validate_sab_backing(SAB_PAGE_SIZE + 1, SAB_TOTAL_BYTES),
+            Err(SabLayoutError::MisalignedBase {
+                addr: SAB_PAGE_SIZE + 1,
+                required_align: SAB_PAGE_SIZE,
+            })
+        );
+        assert_eq!(
+            validate_sab_backing(SAB_PAGE_SIZE, SAB_TOTAL_BYTES - 1),
+            Err(SabLayoutError::BufferTooSmall {
+                expected: SAB_TOTAL_BYTES,
+                actual: SAB_TOTAL_BYTES - 1,
+            })
+        );
+        assert_eq!(
+            validate_sab_backing(usize::MAX & !(SAB_PAGE_SIZE - 1), SAB_TOTAL_BYTES),
+            Err(SabLayoutError::AddressSpaceOverflow {
+                base_addr: usize::MAX & !(SAB_PAGE_SIZE - 1),
+                len: SAB_TOTAL_BYTES,
+            })
+        );
+        assert_eq!(
+            validate_header_words(SAB_MAGIC ^ 1, SAB_ABI_VERSION, PlaneStateWord::INITIAL.to_raw()),
+            Err(SabHeaderError::InvalidMagic {
+                expected: SAB_MAGIC,
+                actual: SAB_MAGIC ^ 1,
+            })
+        );
+        assert_eq!(
+            validate_header_words(SAB_MAGIC, SAB_ABI_VERSION + 1, PlaneStateWord::INITIAL.to_raw()),
+            Err(SabHeaderError::UnsupportedAbiVersion {
+                expected: SAB_ABI_VERSION,
+                actual: SAB_ABI_VERSION + 1,
+            })
+        );
+        assert_eq!(
+            validate_header_words(SAB_MAGIC, SAB_ABI_VERSION, 0),
+            Err(SabHeaderError::InvalidPlaneStateWord(0))
+        );
+    }
 }

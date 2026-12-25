@@ -317,4 +317,26 @@ mod tests {
             assert_eq!(dst[i], orig[i] ^ gf256_mul(src[i], 0x53));
         }
     }
+
+    #[test]
+    fn adv_raptorq_rejects_mismatched_lengths_and_empty_source_block() {
+        let mut coeffs = [0u8; 4];
+        let mut out = [0u8; 8];
+        assert_eq!(
+            raptorq_encode_repair_symbol(&[], 4, &mut coeffs, &mut out),
+            Err(RaptorQError::EmptySourceBlock)
+        );
+        let s0 = [1u8; 8];
+        let s1 = [2u8; 7];
+        assert_eq!(
+            raptorq_encode_repair_symbol(&[&s0, &s1], 2, &mut coeffs, &mut out),
+            Err(RaptorQError::MismatchedSymbolLength)
+        );
+        let s1_ok = [2u8; 8];
+        let mut short_coeffs = [0u8; 1];
+        assert_eq!(
+            raptorq_encode_repair_symbol(&[&s0, &s1_ok], 2, &mut short_coeffs, &mut out),
+            Err(RaptorQError::InvalidCoefficientBuffer)
+        );
+    }
 }

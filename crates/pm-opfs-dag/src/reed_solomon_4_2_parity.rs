@@ -313,4 +313,34 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn adv_rs_4_2_rejects_insufficient_shards_zero_asn_and_mismatch() {
+        assert_eq!(
+            validate_asn_disjoint_peers(&[13335, 0, 16509, 8075, 32934, 20940]),
+            Err(RsError::ZeroAsn(1))
+        );
+        let d0 = [1u8; 8];
+        let d1 = [2u8; 8];
+        let d2 = [3u8; 8];
+        let d3 = [4u8; 7];
+        let mut p0 = [0u8; 8];
+        let mut p1 = [0u8; 8];
+        assert_eq!(
+            rs_encode_4_2([&d0, &d1, &d2, &d3], [&mut p0, &mut p1]),
+            Err(RsError::MismatchedShardLengths)
+        );
+        let mut r0 = [0u8; 8];
+        let mut r1 = [0u8; 8];
+        let mut r2 = [0u8; 8];
+        let mut r3 = [0u8; 8];
+        let few = [Some(&d0[..]), Some(&d1[..]), Some(&d2[..]), None, None, None];
+        assert_eq!(
+            rs_reconstruct_4_2(few, [&mut r0, &mut r1, &mut r2, &mut r3]),
+            Err(RsError::InsufficientSurvivingShards {
+                available: 3,
+                required: 4,
+            })
+        );
+    }
 }

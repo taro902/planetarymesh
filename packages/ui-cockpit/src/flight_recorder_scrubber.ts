@@ -15,7 +15,11 @@ export function createReusableFlightEvent(): FlightRecorderEvent {
 export function wrapFlightSlot(s: number): number { if (!Number.isFinite(s)) return 0; const m = M.floor(s) % 16384; return m < 0 ? m + 16384 : m; }
 export function readFlightSlot(a: Int32Array, at: boolean, bw: number, s: number, d: FlightRecorderEvent): FlightRecorderEvent {
   const wr = wrapFlightSlot(s), w = bw + wr * 16, r = d as unknown as Record<string, number>; r.slotIndex = wr;
-  for (let i = 0; i < 16; i++) { const v = at ? Atomics.load(a, w + i) : a[w + i]; r[F[i]] = i === 8 || i === 9 ? v : v >>> 0; }
+  for (let t = 0; t < (at ? 3 : 1); t++) {
+    const q = (at ? Atomics.load(a, w) : a[w]) >>> 0; r[F[0]] = q;
+    for (let i = 1; i < 16; i++) { const v = at ? Atomics.load(a, w + i) : a[w + i]; r[F[i]] = i === 8 || i === 9 ? v : v >>> 0; }
+    if (!at || ((Atomics.load(a, w) >>> 0) === q)) break;
+  }
   return d;
 }
 export class FlightRecorderScrubber {

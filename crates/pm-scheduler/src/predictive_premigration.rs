@@ -144,7 +144,12 @@ pub const fn estimate_migration_time_ms(
     if uplink_bps == 0 {
         return Err(PreMigrationError::InvalidBandwidth);
     }
-    let xfer_ms = ((total_bytes as u128) * 8u128 * 1_000u128 / (uplink_bps as u128)) as u64;
+    let xfer_ms_u128 = (total_bytes as u128) * 8u128 * 1_000u128 / (uplink_bps as u128);
+    let xfer_ms = if xfer_ms_u128 > (u64::MAX as u128) {
+        u64::MAX
+    } else {
+        xfer_ms_u128 as u64
+    };
     Ok(rtt_ms.saturating_add(xfer_ms))
 }
 
@@ -302,6 +307,8 @@ mod tests {
 
         let pages = [10u32, 11, 12, 13];
         let moved = collect_evacuated_pages(&pages, &plan);
-        ensure(moved.len() == 4 && moved[0] == (10, 5))
+        ensure(moved.len() == 4 && moved[0] == (10, 5))?;
+        let huge_t = estimate_migration_time_ms(1u64 << 61, 1_000, 15)?;
+        ensure(huge_t == u64::MAX)
     }
 }

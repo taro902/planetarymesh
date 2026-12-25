@@ -37,6 +37,9 @@ impl NigBayesianSurvival {
     pub const DEFAULT: Self = Self::new(4.0, 1.0, 2.0, 0.5);
 
     pub fn observe_completion_ms(&mut self, elapsed_ms: f32) {
+        if !elapsed_ms.is_finite() {
+            return;
+        }
         let safe_ms = if elapsed_ms < 0.5 { 0.5 } else { elapsed_ms };
         let y = ln_f32_det(safe_ms) as f64;
 
@@ -72,6 +75,9 @@ impl NigBayesianSurvival {
 
     #[must_use]
     pub fn probability_exceeds_ms(&self, deadline_ms: f32) -> f32 {
+        if deadline_ms.is_nan() {
+            return 0.0;
+        }
         let est = self.estimate();
         let safe_dl = if deadline_ms < 0.5 { 0.5 } else { deadline_ms };
         let z = (ln_f32_det(safe_dl) - est.log_mean) / est.pred_log_std.max(0.05);
@@ -100,5 +106,8 @@ mod tests {
         assert!(est.median_latency_ms > 85.0 && est.median_latency_ms < 115.0);
         assert!(est.p95_latency_ms > est.median_latency_ms);
         assert!(nig.probability_exceeds_ms(300.0) < 0.10);
+        nig.observe_completion_ms(f32::NAN);
+        assert!(nig.estimate().median_latency_ms.is_finite());
+        assert_eq!(nig.probability_exceeds_ms(f32::NAN), 0.0);
     }
 }
