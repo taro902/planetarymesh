@@ -16,6 +16,8 @@ use pm_wgsl_jit::indirect_megakernel::{
     IndirectKernelTask, MAX_TOTAL_WORKGROUPS_PER_TASK, MAX_WORKGROUPS_PER_DIM,
 };
 
+use crate::check_ptr_range;
+
 #[unsafe(no_mangle)]
 pub extern "C" fn pm_mpc_rss_scalar_mul_check(
     x0: u64,
@@ -81,10 +83,10 @@ pub unsafe extern "C" fn pm_ivc_proof_size_budget_check(
     proof_ptr: *const u8,
     proof_len: u32,
 ) -> i32 {
-    if proof_ptr.is_null() {
+    let len = proof_len as usize;
+    if !check_ptr_range(proof_ptr.addr(), len) {
         return -1;
     }
-    let len = proof_len as usize;
     if len != IVC_PROOF_SERIALIZED_BYTES || len > MAX_IVC_PROOF_BYTES {
         return 0;
     }
@@ -136,12 +138,18 @@ pub unsafe extern "C" fn pm_moe_sinkhorn_cap_feasible(
     batch_size: u32,
     caps_ptr: *const u32,
 ) -> i32 {
-    if caps_ptr.is_null() || batch_size == 0 {
+    let Some(byte_len) = NUM_EXPERTS.checked_mul(core::mem::size_of::<u32>()) else {
+        return -1;
+    };
+    if !check_ptr_range(caps_ptr.addr(), byte_len) || batch_size == 0 {
         return -1;
     }
-    let slice = unsafe { core::slice::from_raw_parts(caps_ptr, NUM_EXPERTS) };
     let mut caps = [0u32; NUM_EXPERTS];
-    caps.copy_from_slice(slice);
+    let mut i = 0usize;
+    while i < NUM_EXPERTS {
+        caps[i] = unsafe { caps_ptr.add(i).read_unaligned() };
+        i += 1;
+    }
     if check_top2_capacity_feasible(batch_size as usize, &caps) {
         1
     } else {
@@ -208,16 +216,20 @@ pub unsafe extern "C" fn pm_opfs_post_sample_16_of_70(
     leaf_root_ptr: *const u8,
     out_indices_ptr: *mut u8,
 ) -> i32 {
-    if vrf_seed_ptr.is_null() || leaf_root_ptr.is_null() || out_indices_ptr.is_null() {
+    if !check_ptr_range(vrf_seed_ptr.addr(), 32)
+        || !check_ptr_range(leaf_root_ptr.addr(), 32)
+        || !check_ptr_range(out_indices_ptr.addr(), POST_CHALLENGE_PAGES)
+    {
         return -1;
     }
-    let vrf_slice = unsafe { core::slice::from_raw_parts(vrf_seed_ptr, 32) };
-    let root_slice = unsafe { core::slice::from_raw_parts(leaf_root_ptr, 32) };
-    let out_slice = unsafe { core::slice::from_raw_parts_mut(out_indices_ptr, POST_CHALLENGE_PAGES) };
     let mut vrf_seed = [0u8; 32];
     let mut leaf_merkle_root = [0u8; 32];
-    vrf_seed.copy_from_slice(vrf_slice);
-    leaf_merkle_root.copy_from_slice(root_slice);
+    {
+        let vrf_slice = unsafe { core::slice::from_raw_parts(vrf_seed_ptr, 32) };
+        let root_slice = unsafe { core::slice::from_raw_parts(leaf_root_ptr, 32) };
+        vrf_seed.copy_from_slice(vrf_slice);
+        leaf_merkle_root.copy_from_slice(root_slice);
+    }
     let ch = OpfsPostChallenge {
         epoch,
         peer_id,
@@ -226,7 +238,13 @@ pub unsafe extern "C" fn pm_opfs_post_sample_16_of_70(
         leaf_merkle_root,
     };
     let indices = sample_post_page_indices(&ch);
-    out_slice.copy_from_slice(&indices);
+    let mut i = 0usize;
+    while i < POST_CHALLENGE_PAGES {
+        unsafe {
+            out_indices_ptr.add(i).write(indices[i]);
+        }
+        i += 1;
+    }
     POST_CHALLENGE_PAGES as i32
 }
 
@@ -235,15 +253,61 @@ pub unsafe extern "C" fn pm_sab_cl9_cl12_validate_header(
     ctrl_i32_ptr: *const i32,
     word_len: u32,
 ) -> i32 {
-    if ctrl_i32_ptr.is_null() || (word_len as usize) < SAB_CL13_WORD_BASE {
+    if (word_len as usize) < SAB_CL13_WORD_BASE {
         return -1;
     }
-    let words = unsafe { core::slice::from_raw_parts(ctrl_i32_ptr, SAB_CL13_WORD_BASE) };
-    if words[CL9_IDX_EXT_MAGIC] == SAB_EXT_CL9_MAGIC
-        && words[CL9_IDX_EXT_VERSION] == SAB_EXT_CL9_VERSION
-    {
+    let Some(byte_len) = SAB_CL13_WORD_BASE.checked_mul(core::mem::size_of::<i32>()) else {
+        return -1;
+    };
+    if !check_ptr_range(ctrl_i32_ptr.addr(), byte_len) {
+        return -1;
+    }
+    let magic = unsafe { ctrl_i32_ptr.add(CL9_IDX_EXT_MAGIC).read_unaligned() };
+    let version = unsafe { ctrl_i32_ptr.add(CL9_IDX_EXT_VERSION).read_unaligned() };
+    if magic == SAB_EXT_CL9_MAGIC && version == SAB_EXT_CL9_VERSION {
         1
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mpc_routing_handles_unaligned_and_overlapping_pointers() {
+        let mut raw_caps = [0u8; NUM_EXPERTS * 4 + 4];
+        for i in 0..NUM_EXPERTS {
+            let bytes = 8u32.to_ne_bytes();
+            raw_caps[1 + i * 4..1 + (i + 1) * 4].copy_from_slice(&bytes);
+        }
+        let unaligned_caps = unsafe { raw_caps.as_ptr().add(1).cast::<u32>() };
+        assert_eq!(unsafe { pm_moe_sinkhorn_cap_feasible(4, unaligned_caps) }, 1);
+
+        let mut raw_ctrl = [0u8; SAB_CL13_WORD_BASE * 4 + 4];
+        raw_ctrl[1 + CL9_IDX_EXT_MAGIC * 4..1 + (CL9_IDX_EXT_MAGIC + 1) * 4]
+            .copy_from_slice(&SAB_EXT_CL9_MAGIC.to_ne_bytes());
+        raw_ctrl[1 + CL9_IDX_EXT_VERSION * 4..1 + (CL9_IDX_EXT_VERSION + 1) * 4]
+            .copy_from_slice(&SAB_EXT_CL9_VERSION.to_ne_bytes());
+        let unaligned_ctrl = unsafe { raw_ctrl.as_ptr().add(1).cast::<i32>() };
+        assert_eq!(
+            unsafe { pm_sab_cl9_cl12_validate_header(unaligned_ctrl, SAB_CL13_WORD_BASE as u32) },
+            1
+        );
+
+        let mut shared = [0x42u8; 32];
+        assert_eq!(
+            unsafe {
+                pm_opfs_post_sample_16_of_70(
+                    1,
+                    2,
+                    shared.as_ptr(),
+                    shared.as_ptr(),
+                    shared.as_mut_ptr(),
+                )
+            },
+            POST_CHALLENGE_PAGES as i32
+        );
     }
 }

@@ -84,7 +84,10 @@ impl HedgedSpeculationGuard {
         if fleet_throttled_bps >= self.cfg.fleet_throttle_breaker_bps {
             return HedgeDecision::BlockedFleetThermalStorm;
         }
-        if elapsed_ms <= posterior.p95_latency_ms {
+        if !elapsed_ms.is_finite()
+            || !posterior.p95_latency_ms.is_finite()
+            || elapsed_ms <= posterior.p95_latency_ms
+        {
             return HedgeDecision::HoldWithinNormalLatency;
         }
         if self.active_hedges >= self.cfg.max_concurrent_hedges {
@@ -92,8 +95,8 @@ impl HedgedSpeculationGuard {
         }
         let next_hedges = self.hedges_launched.saturating_add(1);
         let denom = self.primary_shards_launched.max(1);
-        let projected_bps = ((next_hedges.saturating_mul(10_000)) / denom) as u32;
-        if projected_bps > self.cfg.max_overhead_bps {
+        let projected_bps = next_hedges.saturating_mul(10_000) / denom;
+        if projected_bps > (self.cfg.max_overhead_bps as u64) {
             return HedgeDecision::BlockedOverheadBudgetExhausted;
         }
 
@@ -132,6 +135,10 @@ mod tests {
         assert_eq!(
             guard.evaluate_hedge(120.0, post, 500),
             HedgeDecision::BlockedOverheadBudgetExhausted
+        );
+        assert_eq!(
+            guard.evaluate_hedge(f32::NAN, post, 500),
+            HedgeDecision::HoldWithinNormalLatency
         );
     }
 }

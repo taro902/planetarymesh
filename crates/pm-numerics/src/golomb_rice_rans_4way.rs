@@ -175,6 +175,7 @@ pub fn golomb_rice_decode(
     if k > RICE_MAX_K {
         return Err(CodecError::InvalidRiceParameter(k));
     }
+    let max_q = u32::MAX >> k;
     let mut reader = BitReader::new(src);
     let mut i = 0;
     while i < out.len() {
@@ -184,13 +185,17 @@ pub fn golomb_rice_decode(
             if bit == 0 {
                 break;
             }
-            q = q.checked_add(1).ok_or(CodecError::TruncatedStream)?;
+            if q >= max_q {
+                return Err(CodecError::TruncatedStream);
+            }
+            q += 1;
         }
         let r = reader.read_bits(k as u32)?;
         out[i] = (q << k) | r;
         i += 1;
     }
-    Ok(reader.byte_pos)
+    let unread_bytes = (reader.bit_count / 8) as usize;
+    Ok(reader.byte_pos.saturating_sub(unread_bytes))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -378,6 +383,9 @@ pub fn rans4_decode(
             return Err(CodecError::CorruptedRansStream);
         }
         let c = table.cum[sym as usize] as u32;
+        if slot < c || slot - c >= f {
+            return Err(CodecError::CorruptedRansStream);
+        }
         out[i] = sym;
         let mut next_x = f.wrapping_mul(x >> RANS_PROB_BITS).wrapping_add(slot - c);
         while next_x < RANS_LOWER_BOUND {

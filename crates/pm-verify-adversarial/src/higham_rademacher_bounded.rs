@@ -52,27 +52,32 @@ pub fn verify_rademacher_higham_residual(
         return Err(HighamError::DimensionMismatch);
     }
 
-    let mut r_vec = [0.0f32; HIGHAM_MAX_DIM];
+    if !unit_roundoff.is_finite() || unit_roundoff < 0.0 {
+        return Err(HighamError::NonFiniteEntry);
+    }
+
+    let mut r_vec = [0.0f64; HIGHAM_MAX_DIM];
     let mut j = 0;
     while j < n {
-        r_vec[j] = rademacher_sign(j, seed0, seed1);
+        r_vec[j] = rademacher_sign(j, seed0, seed1) as f64;
         j += 1;
     }
 
-    let mut br = [0.0f32; HIGHAM_MAX_DIM];
-    let mut abs_br = [0.0f32; HIGHAM_MAX_DIM];
+    let mut br = [0.0f64; HIGHAM_MAX_DIM];
+    let mut abs_br = [0.0f64; HIGHAM_MAX_DIM];
     let mut kk = 0;
     while kk < k {
-        let mut s = 0.0f32;
-        let mut sa = 0.0f32;
+        let mut s = 0.0f64;
+        let mut sa = 0.0f64;
         let mut col = 0;
         while col < n {
             let bv = ftz_canonical_f32(b[kk * n + col]);
             if !bv.is_finite() {
                 return Err(HighamError::NonFiniteEntry);
             }
-            s += bv * r_vec[col];
-            sa += f32::from_bits(f32_abs_bits(bv));
+            let b64 = bv as f64;
+            s += b64 * r_vec[col];
+            sa += f32::from_bits(f32_abs_bits(bv)) as f64;
             col += 1;
         }
         br[kk] = s;
@@ -80,38 +85,42 @@ pub fn verify_rademacher_higham_residual(
         kk += 1;
     }
 
-    let gamma_k = HIGHAM_C_SAFE * det_sqrt_f32(k as f32) * unit_roundoff;
+    let gamma_k = (HIGHAM_C_SAFE as f64) * (det_sqrt_f32(k as f32) as f64) * (unit_roundoff as f64);
     let mut violations = 0usize;
-    let mut max_ratio = 0.0f32;
+    let mut max_ratio = 0.0f64;
 
     let mut row = 0;
     while row < m {
-        let mut cr = 0.0f32;
+        let mut cr = 0.0f64;
         let mut col = 0;
         while col < n {
             let cv = ftz_canonical_f32(c[row * n + col]);
             if !cv.is_finite() {
                 return Err(HighamError::NonFiniteEntry);
             }
-            cr += cv * r_vec[col];
+            cr += (cv as f64) * r_vec[col];
             col += 1;
         }
 
-        let mut abr = 0.0f32;
-        let mut abs_ab = 0.0f32;
+        let mut abr = 0.0f64;
+        let mut abs_ab = 0.0f64;
         let mut t = 0;
         while t < k {
             let av = ftz_canonical_f32(a[row * k + t]);
             if !av.is_finite() {
                 return Err(HighamError::NonFiniteEntry);
             }
-            abr += av * br[t];
-            abs_ab += f32::from_bits(f32_abs_bits(av)) * abs_br[t];
+            let a64 = av as f64;
+            abr += a64 * br[t];
+            abs_ab += (f32::from_bits(f32_abs_bits(av)) as f64) * abs_br[t];
             t += 1;
         }
 
-        let residual = f32::from_bits(f32_abs_bits(abr - cr));
+        let residual = (abr - cr).abs();
         let bound = (gamma_k * abs_ab).max(1e-6);
+        if !residual.is_finite() || !bound.is_finite() {
+            return Err(HighamError::NonFiniteEntry);
+        }
         let ratio = residual / bound;
         if ratio > max_ratio {
             max_ratio = ratio;
@@ -125,7 +134,7 @@ pub fn verify_rademacher_higham_residual(
     Ok(HighamCheckResult {
         passed: violations == 0,
         violations,
-        max_residual_to_bound_ratio: max_ratio,
+        max_residual_to_bound_ratio: max_ratio as f32,
     })
 }
 
@@ -171,5 +180,16 @@ mod tests {
         };
         assert!(!bad.passed);
         assert_eq!(bad.violations, 1);
+        assert_eq!(
+            verify_rademacher_higham_residual(2, 2, 2, &a, &b, &c, f32::INFINITY, 11, 22),
+            Err(HighamError::NonFiniteEntry)
+        );
+        let big_a = [1e30f32, 1e30];
+        let big_b = [1e30f32, 1e30];
+        let big_c = [-1e38f32];
+        assert!(matches!(
+            verify_rademacher_higham_residual(1, 2, 1, &big_a, &big_b, &big_c, HIGHAM_UNIT_ROUNDOFF_FP32, 1, 2),
+            Ok(HighamCheckResult { passed: false, .. }) | Err(HighamError::NonFiniteEntry)
+        ));
     }
 }

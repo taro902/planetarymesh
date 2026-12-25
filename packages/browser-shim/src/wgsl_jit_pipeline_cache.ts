@@ -29,7 +29,7 @@ export class WgslJitPipelineCache {
   private readonly telemetry: SabExtTelemetryBridge | null;
 
   public constructor(maxEntries: number, telemetry: SabExtTelemetryBridge | null) {
-    this.maxEntries = maxEntries > 0 ? maxEntries : 64;
+    this.maxEntries = Number.isFinite(maxEntries) && maxEntries > 0 ? Math.floor(maxEntries) : 64;
     this.telemetry = telemetry;
   }
 

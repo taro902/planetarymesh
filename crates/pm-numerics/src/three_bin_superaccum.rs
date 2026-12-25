@@ -68,10 +68,11 @@ impl SuperAccum3Bin {
         if new_anchor <= self.anchor_exp {
             return;
         }
-        let delta = (new_anchor - self.anchor_exp) as u32;
-        if delta >= 120 {
+        let delta_i64 = (new_anchor as i64) - (self.anchor_exp as i64);
+        if delta_i64 >= 120 {
             self.bins = [0; 3];
         } else {
+            let delta = delta_i64 as u32;
             let total = self.to_scaled_i128();
             let shifted = if total >= 0 {
                 total >> delta
@@ -114,7 +115,7 @@ impl SuperAccum3Bin {
 
         let mag = ((1u32 << F32_MANTISSA_BITS) | frac) as i64;
         let signed_m = if neg { -mag } else { mag };
-        let shift = e_x - self.anchor_exp + 48;
+        let shift = (e_x as i64) - (self.anchor_exp as i64) + 48;
 
         if shift >= 48 {
             let lshift = (shift - 48) as u32;
@@ -149,25 +150,32 @@ impl SuperAccum3Bin {
         }
         let mag = signed_val.unsigned_abs();
         let bit_len = 64u32 - mag.leading_zeros();
-        let msb_exp = exp2 + (bit_len as i32) - 1;
+        let msb_exp_i64 = (exp2 as i64) + (bit_len as i64) - 1;
+        let msb_exp = if msb_exp_i64 > (i32::MAX as i64) {
+            i32::MAX
+        } else if msb_exp_i64 < (i32::MIN as i64) {
+            i32::MIN
+        } else {
+            msb_exp_i64 as i32
+        };
         if !self.initialized || msb_exp > self.anchor_exp {
             self.reanchor_upward(msb_exp);
         }
-        let shift = exp2 - (self.anchor_exp - 71);
+        let shift = (exp2 as i64) - ((self.anchor_exp as i64) - 71);
         let scaled: i128 = if shift >= 0 {
-            if shift >= 64 {
+            if shift >= 72 {
                 return;
             }
             (signed_val as i128) << (shift as u32)
         } else {
-            let rshift = (-shift) as u32;
+            let rshift = (-shift) as u64;
             if rshift >= 64 {
                 return;
             }
             if signed_val >= 0 {
-                (signed_val >> rshift) as i128
+                (signed_val >> (rshift as u32)) as i128
             } else {
-                -((signed_val.unsigned_abs() >> rshift) as i128)
+                -((signed_val.unsigned_abs() >> (rshift as u32)) as i128)
             }
         };
         let lo24 = (scaled & (BIN_MASK as i128)) as i64;
@@ -241,7 +249,7 @@ impl SuperAccum3Bin {
         }
         let neg = total < 0;
         let mag = total.unsigned_abs();
-        dyadic_u128_to_f32(neg, mag, self.anchor_exp - 71)
+        dyadic_u128_to_f32(neg, mag, self.anchor_exp.saturating_sub(71))
     }
 }
 

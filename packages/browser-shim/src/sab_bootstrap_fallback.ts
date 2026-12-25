@@ -46,7 +46,7 @@ export interface DecodedPlaneState {
 export function isSharedArrayBufferAvailable(): boolean {
   const g = globalThis as Record<string, unknown>;
   const isolated = g["crossOriginIsolated"] === true;
-  return isolated && typeof SharedArrayBuffer === "function" && typeof Atomics === "object";
+  return isolated && typeof SharedArrayBuffer === "function" && typeof Atomics === "object" && Atomics !== null;
 }
 
 export function decodePlaneStateWord(raw: number): DecodedPlaneState {
@@ -160,9 +160,10 @@ export function waitFreeAcquireReadPlane(handle: SabBootstrapHandle): {
 } {
   const atomic = handle.mode === "shared_array_buffer";
   if (!atomic) {
-    const cur = (handle.ctrlI32[CTRL_WORD_PLANE_STATE] ?? INITIAL_PLANE_STATE_WORD) >>> 0;
+    const raw = (handle.ctrlI32[CTRL_WORD_PLANE_STATE] ?? INITIAL_PLANE_STATE_WORD) >>> 0;
+    const cur = isValidPlaneStateWord(raw) ? raw : INITIAL_PLANE_STATE_WORD;
     const { next, swapped } = nextAcquirePlaneStateWord(cur);
-    if (swapped) {
+    if (swapped || cur !== raw) {
       handle.ctrlI32[CTRL_WORD_PLANE_STATE] = next | 0;
     }
     const decoded = decodePlaneStateWord(next);
@@ -171,39 +172,42 @@ export function waitFreeAcquireReadPlane(handle: SabBootstrapHandle): {
 
   let cur = Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const { next, swapped } = nextAcquirePlaneStateWord(cur);
-    if (!swapped) {
-      const dec = decodePlaneStateWord(cur);
+    const safeCur = isValidPlaneStateWord(cur) ? cur : INITIAL_PLANE_STATE_WORD;
+    const { next, swapped } = nextAcquirePlaneStateWord(safeCur);
+    if (!swapped && safeCur === cur) {
+      const dec = decodePlaneStateWord(safeCur);
       return { readPlane: dec.readPlane, swapped: false, epochSeq: dec.epochSeq };
     }
     const prev = Atomics.compareExchange(handle.ctrlI32, CTRL_WORD_PLANE_STATE, cur | 0, next | 0) >>> 0;
     if (prev === cur) {
       const dec = decodePlaneStateWord(next);
-      return { readPlane: dec.readPlane, swapped: true, epochSeq: dec.epochSeq };
+      return { readPlane: dec.readPlane, swapped, epochSeq: dec.epochSeq };
     }
     cur = prev;
   }
-  const fallback = decodePlaneStateWord(Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0);
+  const latest = Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0;
+  const fallback = decodePlaneStateWord(isValidPlaneStateWord(latest) ? latest : INITIAL_PLANE_STATE_WORD);
   return { readPlane: fallback.readPlane, swapped: false, epochSeq: fallback.epochSeq };
 }
 
 export function waitFreePublishWritePlane(handle: SabBootstrapHandle): DecodedPlaneState {
   const atomic = handle.mode === "shared_array_buffer";
   if (!atomic) {
-    const cur = (handle.ctrlI32[CTRL_WORD_PLANE_STATE] ?? INITIAL_PLANE_STATE_WORD) >>> 0;
-    const next = nextPublishPlaneStateWord(cur);
+    const raw = (handle.ctrlI32[CTRL_WORD_PLANE_STATE] ?? INITIAL_PLANE_STATE_WORD) >>> 0;
+    const next = nextPublishPlaneStateWord(isValidPlaneStateWord(raw) ? raw : INITIAL_PLANE_STATE_WORD);
     handle.ctrlI32[CTRL_WORD_PLANE_STATE] = next | 0;
     return decodePlaneStateWord(next);
   }
 
   let cur = Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const next = nextPublishPlaneStateWord(cur);
+    const next = nextPublishPlaneStateWord(isValidPlaneStateWord(cur) ? cur : INITIAL_PLANE_STATE_WORD);
     const prev = Atomics.compareExchange(handle.ctrlI32, CTRL_WORD_PLANE_STATE, cur | 0, next | 0) >>> 0;
     if (prev === cur) {
       return decodePlaneStateWord(next);
     }
     cur = prev;
   }
-  return decodePlaneStateWord(Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0);
+  const latest = Atomics.load(handle.ctrlI32, CTRL_WORD_PLANE_STATE) >>> 0;
+  return decodePlaneStateWord(isValidPlaneStateWord(latest) ? latest : INITIAL_PLANE_STATE_WORD);
 }

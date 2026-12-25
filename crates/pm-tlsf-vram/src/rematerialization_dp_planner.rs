@@ -36,10 +36,14 @@ pub fn plan_optimal_rematerialization(
     if n == 0 || n > MAX_REMATERIALIZATION_LAYERS {
         return None;
     }
-    let safe_total = (total_vram_bytes * VRAM_SAFE_WATERMARK_PCT) / 100;
+    let safe_total = (((total_vram_bytes as u128) * (VRAM_SAFE_WATERMARK_PCT as u128)) / 100u128) as u64;
     let avail_bytes = safe_total.saturating_sub(reserved_weights_bytes);
-    let cap_slabs = (avail_bytes / SLAB_BYTES_16MIB) as usize;
-    let max_dp_slabs = if cap_slabs > 256 { 256 } else { cap_slabs };
+    let cap_slabs = avail_bytes / SLAB_BYTES_16MIB;
+    let max_dp_slabs = if cap_slabs > 256 {
+        256
+    } else {
+        cap_slabs as usize
+    };
 
     let inf = u64::MAX / 4;
     let mut dp = vec![vec![inf; max_dp_slabs + 1]; n + 1];
@@ -135,5 +139,20 @@ mod tests {
         assert_eq!(plan.policies.len(), 24);
         assert!(plan.policies.contains(&LayerActivationPolicy::KeepInVram));
         assert!(plan.policies.contains(&LayerActivationPolicy::AsyncOffloadStaging));
+    }
+
+    #[test]
+    fn rematerialization_dp_handles_u64_max_vram_without_overflow() {
+        let layers = [LayerCostProfile {
+            activation_slabs: 1,
+            recompute_cost_us: 500,
+            staging_offload_us: 700,
+        }];
+        let Some(plan) = plan_optimal_rematerialization(&layers, u64::MAX, 0) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        assert_eq!(plan.vram_slab_ceiling, 256);
+        assert_eq!(plan.policies, vec![LayerActivationPolicy::KeepInVram]);
     }
 }

@@ -334,6 +334,9 @@ pub fn chunk_matrix_reshare(msg: &MatrixReshareMsg) -> Result<Vec<WirePayloadBuf
     if msg.z_shares.len() != msg.mac_shares.len() {
         return Err(MpcRssError::DimensionMismatch);
     }
+    if msg.round_nonce > u64::from(u32::MAX) {
+        return Err(MpcRssError::OverflowDimension);
+    }
     let total_elems = msg.z_shares.len();
     let total_chunks = if total_elems == 0 {
         1
@@ -391,12 +394,18 @@ impl MatrixReshareReassembler {
         rows: usize,
         cols: usize,
     ) -> Result<Self, MpcRssError> {
+        if round_nonce > u64::from(u32::MAX) {
+            return Err(MpcRssError::OverflowDimension);
+        }
         let total_elems = rows.checked_mul(cols).ok_or(MpcRssError::OverflowDimension)?;
         let total_chunks = if total_elems == 0 {
             1
         } else {
             total_elems.div_ceil(MAX_AUTH_ELEMS_PER_FRAME)
         };
+        if total_chunks > usize::from(u16::MAX) {
+            return Err(MpcRssError::OverflowDimension);
+        }
         Ok(Self {
             session_id,
             round_nonce,

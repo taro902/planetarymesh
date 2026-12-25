@@ -32,6 +32,10 @@ RAW_WASM="${ROOT_DIR}/target/wasm32-unknown-unknown/release/pm_wasm_entry.wasm"
 OUT_WASM="${DIST_DIR}/planetarymesh_runtime.wasm"
 
 if command -v wasm-opt >/dev/null 2>&1; then
+  WASM_OPT_RELAXED=()
+  if [[ "${PM_RELAXED_SIMD:-0}" == "1" ]]; then
+    WASM_OPT_RELAXED=(--enable-relaxed-simd)
+  fi
   wasm-opt -Oz \
     --enable-simd \
     --enable-threads \
@@ -40,6 +44,7 @@ if command -v wasm-opt >/dev/null 2>&1; then
     --enable-nontrapping-float-to-int \
     --enable-sign-ext \
     --enable-tail-call \
+    "${WASM_OPT_RELAXED[@]}" \
     --strip-debug \
     --strip-producers \
     "${RAW_WASM}" -o "${OUT_WASM}"

@@ -44,6 +44,7 @@ export class OffscreenCanvasRenderLoop {
   private underBudgetStreak = 0;
   private lastGpuUs = 240;
   private rafHandle: number | null = null;
+  private timeoutHandle: ReturnType<typeof setTimeout> | null = null;
   private onTelemetry: ((t: RenderFrameTelemetry) => void) | null = null;
 
   public constructor(
@@ -83,6 +84,10 @@ export class OffscreenCanvasRenderLoop {
     if (this.rafHandle !== null && typeof cancelAnimationFrame === "function") {
       cancelAnimationFrame(this.rafHandle);
       this.rafHandle = null;
+    }
+    if (this.timeoutHandle !== null) {
+      clearTimeout(this.timeoutHandle);
+      this.timeoutHandle = null;
     }
   }
 
@@ -163,16 +168,17 @@ export class OffscreenCanvasRenderLoop {
     if (!this.running) {
       return;
     }
+    const step = (): void => {
+      this.rafHandle = null;
+      this.timeoutHandle = null;
+      if (!this.running) return;
+      this.tickOnce();
+      this.scheduleNextTick();
+    };
     if (typeof requestAnimationFrame === "function") {
-      this.rafHandle = requestAnimationFrame(() => {
-        this.tickOnce();
-        this.scheduleNextTick();
-      });
+      this.rafHandle = requestAnimationFrame(step);
     } else {
-      setTimeout(() => {
-        this.tickOnce();
-        this.scheduleNextTick();
-      }, 16);
+      this.timeoutHandle = setTimeout(step, 16);
     }
   }
 

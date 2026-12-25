@@ -69,6 +69,12 @@ pub fn build_exp2_q824_table(steps: usize) -> Vec<LookupPair> {
 }
 
 #[inline]
+fn is_canonical_pair(pair: LookupPair) -> bool {
+    let half_p = crate::field_ext2::P61 / 2;
+    pair.input_q824.unsigned_abs() <= half_p && pair.output_q824.unsigned_abs() <= half_p
+}
+
+#[inline]
 fn compress_pair(pair: LookupPair, beta: Ext2) -> Ext2 {
     Ext2::from_i64(pair.input_q824).add(beta.mul(Ext2::from_i64(pair.output_q824)))
 }
@@ -81,8 +87,16 @@ pub fn prove_logup(
     if queries.is_empty() || table.is_empty() || queries.len() > LOGUP_MAX_QUERIES_PER_EPOCH {
         return None;
     }
+    for &t in table.iter() {
+        if !is_canonical_pair(t) {
+            return None;
+        }
+    }
     let mut multiplicities = vec![0u32; table.len()];
     for &q in queries.iter() {
+        if !is_canonical_pair(q) {
+            return None;
+        }
         let mut found = false;
         for (j, &t) in table.iter().enumerate() {
             if t == q {
@@ -98,6 +112,14 @@ pub fn prove_logup(
 
     transcript.absorb_u64(0x30, queries.len() as u64);
     transcript.absorb_u64(0x31, table.len() as u64);
+    for &q in queries.iter() {
+        transcript.absorb_u64(0x36, q.input_q824 as u64);
+        transcript.absorb_u64(0x37, q.output_q824 as u64);
+    }
+    for &t in table.iter() {
+        transcript.absorb_u64(0x38, t.input_q824 as u64);
+        transcript.absorb_u64(0x39, t.output_q824 as u64);
+    }
     for &m in multiplicities.iter() {
         transcript.absorb_u64(0x32, m as u64);
     }
@@ -165,6 +187,16 @@ pub fn verify_logup(
     {
         return false;
     }
+    for &q in queries.iter() {
+        if !is_canonical_pair(q) {
+            return false;
+        }
+    }
+    for &t in table.iter() {
+        if !is_canonical_pair(t) {
+            return false;
+        }
+    }
     let mut mult_total = 0usize;
     for &m in proof.multiplicities.iter() {
         let Some(next) = mult_total.checked_add(m as usize) else {
@@ -178,6 +210,14 @@ pub fn verify_logup(
 
     transcript.absorb_u64(0x30, queries.len() as u64);
     transcript.absorb_u64(0x31, table.len() as u64);
+    for &q in queries.iter() {
+        transcript.absorb_u64(0x36, q.input_q824 as u64);
+        transcript.absorb_u64(0x37, q.output_q824 as u64);
+    }
+    for &t in table.iter() {
+        transcript.absorb_u64(0x38, t.input_q824 as u64);
+        transcript.absorb_u64(0x39, t.output_q824 as u64);
+    }
     for &m in proof.multiplicities.iter() {
         transcript.absorb_u64(0x32, m as u64);
     }

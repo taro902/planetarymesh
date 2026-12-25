@@ -125,7 +125,7 @@ impl NatStateMachine {
 
     #[must_use]
     pub const fn progress_rank(&self) -> u32 {
-        self.state.phase_rank() * 16 + (self.retries_left as u32)
+        self.state.phase_rank() * 256 + (self.retries_left as u32)
     }
 
     pub fn step(&mut self, event: NatFsmEvent) -> NatFsmState {

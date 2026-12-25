@@ -37,7 +37,7 @@ pub fn aggregate_trimmed_mean(
     if d == 0 || d > AGG_MAX_DIM {
         return Err(AggregationError::DimensionOutOfBounds(d));
     }
-    if trim_each_side * 2 >= n {
+    if trim_each_side.saturating_mul(2) >= n {
         return Err(AggregationError::InvalidTrimCount { n, trim_each_side });
     }
 
@@ -49,7 +49,7 @@ pub fn aggregate_trimmed_mean(
         w += 1;
     }
 
-    let kept = (n - 2 * trim_each_side) as f32;
+    let kept = (n - 2 * trim_each_side) as f64;
     let mut col = [0.0f32; AGG_MAX_WORKERS];
 
     let mut dim = 0;
@@ -76,13 +76,13 @@ pub fn aggregate_trimmed_mean(
             a += 1;
         }
 
-        let mut sum = 0.0f32;
+        let mut sum = 0.0f64;
         let mut k = trim_each_side;
         while k < n - trim_each_side {
-            sum += col[k];
+            sum += col[k] as f64;
             k += 1;
         }
-        out_grad[dim] = ftz_canonical_f32(sum / kept);
+        out_grad[dim] = ftz_canonical_f32((sum / kept) as f32);
         dim += 1;
     }
     Ok(())
@@ -106,7 +106,10 @@ pub fn select_multikrum_and_average(
     if d == 0 || d > AGG_MAX_DIM {
         return Err(AggregationError::DimensionOutOfBounds(d));
     }
-    if n <= 2 * max_byzantine_f + 2 || select_m == 0 || select_m > n - max_byzantine_f {
+    if max_byzantine_f.saturating_mul(2).saturating_add(2) >= n
+        || select_m == 0
+        || select_m > n - max_byzantine_f
+    {
         return Err(AggregationError::InvalidByzantineBound {
             n,
             f: max_byzantine_f,
@@ -122,8 +125,8 @@ pub fn select_multikrum_and_average(
     }
 
     let neighbors_to_sum = n - max_byzantine_f - 2;
-    let mut scores = [0.0f32; AGG_MAX_WORKERS];
-    let mut dists = [0.0f32; AGG_MAX_WORKERS];
+    let mut scores = [0.0f64; AGG_MAX_WORKERS];
+    let mut dists = [0.0f64; AGG_MAX_WORKERS];
 
     let mut i = 0;
     while i < n {
@@ -131,7 +134,7 @@ pub fn select_multikrum_and_average(
         let mut j = 0;
         while j < n {
             if i != j {
-                let mut sq = 0.0f32;
+                let mut sq = 0.0f64;
                 let mut dim = 0;
                 while dim < d {
                     let gi = ftz_canonical_f32(worker_grads[i][dim]);
@@ -139,7 +142,7 @@ pub fn select_multikrum_and_average(
                     if !gi.is_finite() || !gj.is_finite() {
                         return Err(AggregationError::NonFiniteGradient);
                     }
-                    let diff = gi - gj;
+                    let diff = (gi as f64) - (gj as f64);
                     sq += diff * diff;
                     dim += 1;
                 }
@@ -161,7 +164,7 @@ pub fn select_multikrum_and_average(
             a += 1;
         }
 
-        let mut score = 0.0f32;
+        let mut score = 0.0f64;
         let mut k = 0;
         while k < neighbors_to_sum {
             score += dists[k];
@@ -190,28 +193,28 @@ pub fn select_multikrum_and_average(
         p += 1;
     }
 
-    out_grad.fill(0.0);
+    let mut acc = [0.0f64; AGG_MAX_DIM];
     let mut s = 0;
     while s < select_m {
         let wi = order[s];
         let mut dim = 0;
         while dim < d {
-            out_grad[dim] += worker_grads[wi][dim];
+            acc[dim] += ftz_canonical_f32(worker_grads[wi][dim]) as f64;
             dim += 1;
         }
         s += 1;
     }
-    let inv_m = 1.0 / (select_m as f32);
+    let inv_m = 1.0 / (select_m as f64);
     let mut dim = 0;
     while dim < d {
-        out_grad[dim] = ftz_canonical_f32(out_grad[dim] * inv_m);
+        out_grad[dim] = ftz_canonical_f32((acc[dim] * inv_m) as f32);
         dim += 1;
     }
 
     Ok(MultiKrumResult {
         selected_indices: order,
         selected_count: select_m,
-        best_krum_score: scores[order[0]],
+        best_krum_score: scores[order[0]] as f32,
     })
 }
 
@@ -246,5 +249,7 @@ mod tests {
         for &v in &mk {
             assert!((v - 1.0).abs() < 0.15);
         }
+        assert!(aggregate_trimmed_mean(&grads[..3], (usize::MAX / 2) + 1, &mut tm).is_err());
+        assert!(select_multikrum_and_average(&grads, usize::MAX / 2, 1, &mut mk).is_err());
     }
 }

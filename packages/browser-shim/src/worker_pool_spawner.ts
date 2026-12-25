@@ -29,10 +29,15 @@ export class WorkerPoolSpawner {
     offscreenCanvas?: OffscreenCanvas,
     wasmMemory?: WebAssembly.Memory,
   ): void {
-    this.spawnOne("compute", urls.compute, urls.wasmUrl, sab, undefined, wasmMemory);
-    this.spawnOne("network", urls.network, urls.wasmUrl, sab, undefined, wasmMemory);
-    this.spawnOne("codec_crypto", urls.codecCrypto, urls.wasmUrl, sab, undefined, wasmMemory);
-    this.spawnOne("render", urls.render, urls.wasmUrl, sab, offscreenCanvas, wasmMemory);
+    try {
+      this.spawnOne("compute", urls.compute, urls.wasmUrl, sab, undefined, wasmMemory);
+      this.spawnOne("network", urls.network, urls.wasmUrl, sab, undefined, wasmMemory);
+      this.spawnOne("codec_crypto", urls.codecCrypto, urls.wasmUrl, sab, undefined, wasmMemory);
+      this.spawnOne("render", urls.render, urls.wasmUrl, sab, offscreenCanvas, wasmMemory);
+    } catch (err) {
+      this.terminateAll();
+      throw err;
+    }
   }
 
   public getWorker(kind: WorkerKind): Worker | undefined {

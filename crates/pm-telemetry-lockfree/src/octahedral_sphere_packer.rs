@@ -14,7 +14,7 @@ const fn abs_f64(x: f64) -> f64 {
 
 #[must_use]
 const fn sqrt_f64_det(x: f64) -> f64 {
-    if x <= 0.0 {
+    if !x.is_finite() || x <= 0.0 {
         return 0.0;
     }
     let bits = x.to_bits();
@@ -29,7 +29,13 @@ const fn sqrt_f64_det(x: f64) -> f64 {
 
 #[must_use]
 const fn sin_cos_rad_f64(rad: f64) -> (f64, f64) {
+    if !rad.is_finite() {
+        return (0.0, 1.0);
+    }
     let q_f = rad / HALF_PI_F64;
+    if abs_f64(q_f) > 9.0e15 {
+        return (0.0, 1.0);
+    }
     let q: i64 = if q_f >= 0.0 {
         (q_f + 0.5) as i64
     } else {
@@ -57,6 +63,9 @@ const fn sin_cos_rad_f64(rad: f64) -> (f64, f64) {
 
 #[must_use]
 pub const fn lat_lon_deg_to_unit_vec(lat_deg: f64, lon_deg: f64) -> [f64; 3] {
+    if !lat_deg.is_finite() || !lon_deg.is_finite() {
+        return [1.0, 0.0, 0.0];
+    }
     let clamped_lat = if lat_deg < -90.0 {
         -90.0
     } else if lat_deg > 90.0 {
@@ -71,8 +80,11 @@ pub const fn lat_lon_deg_to_unit_vec(lat_deg: f64, lon_deg: f64) -> [f64; 3] {
 
 #[must_use]
 pub const fn encode_unit_to_oct_uv(unit: [f64; 3]) -> u32 {
+    if !unit[0].is_finite() || !unit[1].is_finite() || !unit[2].is_finite() {
+        return pack_oct_uv(32_768, 32_768);
+    }
     let l1 = abs_f64(unit[0]) + abs_f64(unit[1]) + abs_f64(unit[2]);
-    if l1 <= 1e-12 {
+    if !l1.is_finite() || l1 <= 1e-12 {
         return pack_oct_uv(32_768, 32_768);
     }
     let mut ox = unit[0] / l1;
@@ -166,5 +178,15 @@ mod tests {
             lat += 15;
         }
         assert!(max_err <= OCTAHEDRAL_WORST_CASE_ERROR_METERS);
+    }
+
+    #[test]
+    fn octahedral_handles_non_finite_and_extreme_inputs() {
+        let neutral = pack_oct_uv(32_768, 32_768);
+        assert_eq!(encode_unit_to_oct_uv([f64::INFINITY, 0.0, 0.0]), neutral);
+        assert_eq!(encode_unit_to_oct_uv([f64::NAN, 1.0, 0.0]), neutral);
+        assert_eq!(lat_lon_deg_to_unit_vec(f64::NAN, 10.0), [1.0, 0.0, 0.0]);
+        let extreme = lat_lon_deg_to_unit_vec(0.0, 1e25);
+        assert!(extreme[0].is_finite() && extreme[1].is_finite() && extreme[2].is_finite());
     }
 }

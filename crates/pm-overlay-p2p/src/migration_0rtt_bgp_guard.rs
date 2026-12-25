@@ -228,12 +228,13 @@ pub fn filter_eclipse_resistant_peers(
     if target_table_size == 0 {
         return Vec::new();
     }
-    let max_per_asn_raw = (target_table_size * MAX_ASN_SHARE_PCT) / 100;
+    let eff_target = target_table_size.min(candidates.len());
+    let max_per_asn_raw = ((eff_target as u128) * (MAX_ASN_SHARE_PCT as u128) / 100) as usize;
     let max_per_asn = if max_per_asn_raw == 0 { 1 } else { max_per_asn_raw };
 
-    let mut accepted: Vec<PeerNetworkIdentity> = Vec::with_capacity(target_table_size);
+    let mut accepted: Vec<PeerNetworkIdentity> = Vec::with_capacity(eff_target);
     for &peer in candidates.iter() {
-        if accepted.len() >= target_table_size {
+        if accepted.len() >= eff_target {
             break;
         }
         let min_rtt = min_physical_fiber_rtt_us(peer.claimed_distance_meters);

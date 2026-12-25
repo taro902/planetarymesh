@@ -40,7 +40,7 @@ pub const fn classify_nat_dual_stun(probe: DualStunProbeResult) -> NatBehaviorCl
     if !probe.stun1_responded && !probe.stun2_responded {
         return NatBehaviorClass::FirewalledUdpBlocked;
     }
-    if !probe.stun2_responded {
+    if !probe.stun1_responded || !probe.stun2_responded {
         return NatBehaviorClass::PortRestrictedCone;
     }
 

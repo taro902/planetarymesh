@@ -47,6 +47,7 @@ impl SplineSpec {
     }
 
     pub fn eval_clear(&self, x: u16) -> Result<u64, MpcFssError> {
+        self.validate()?;
         if x >= DCF_DOMAIN_SIZE {
             return Err(MpcFssError::DomainOutOfRange);
         }
@@ -384,5 +385,16 @@ mod tests {
         let moe_sel = topk_moe_1rtt_ranks(&[120, 9_500, 4_100, 12_000, 8_800, 300], 2)?;
         assert_eq!(moe_sel, alloc::vec![false, true, false, true, false, false]);
         Ok(())
+    }
+
+    #[test]
+    fn eval_clear_rejects_malformed_spline_spec() {
+        let bad = SplineSpec {
+            kind: NonLinearKind::SiLU,
+            knots: alloc::vec![100],
+            slopes: alloc::vec![1],
+            intercepts: alloc::vec![0],
+        };
+        assert_eq!(bad.eval_clear(0), Err(MpcFssError::InvalidSplineSpec));
     }
 }

@@ -114,7 +114,7 @@ pub const fn tlsf_mapping_search(size: usize) -> Option<(usize, usize)> {
         size
     } else {
         match size.checked_add(step_mask) {
-            Some(v) => v,
+            Some(v) => v & !step_mask,
             None => return None,
         }
     };
@@ -137,6 +137,7 @@ impl<const MAX_BLOCKS: usize> TlsfAllocator<MAX_BLOCKS> {
     #[must_use]
     pub fn try_new(pool_size: usize) -> Result<Self, TlsfError> {
         if MAX_BLOCKS < 2
+            || MAX_BLOCKS > (NONE_IDX as usize)
             || !(TLSF_MIN_BLOCK_BYTES..=TLSF_MAX_POOL_BYTES).contains(&pool_size)
             || (pool_size & (TLSF_MIN_BLOCK_BYTES - 1)) != 0
             || pool_size > (u32::MAX as usize)
@@ -456,5 +457,20 @@ mod tests {
         assert_eq!(full.offset, 0);
         assert_eq!(full.size, slab);
         assert_eq!(tlsf.free(full), Ok(()));
+    }
+
+    #[test]
+    fn tlsf_max_pool_near_ceiling_allocation() {
+        let Ok(mut tlsf) = TlsfAllocator::<4>::try_new(TLSF_MAX_POOL_BYTES) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        let req = TLSF_MAX_POOL_BYTES - TLSF_MIN_BLOCK_BYTES;
+        let Ok(alloc) = tlsf.allocate(req) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(alloc.size, req);
+        assert_eq!(tlsf.free(alloc), Ok(()));
     }
 }

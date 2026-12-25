@@ -116,6 +116,9 @@ impl BoundedEGraph {
     pub fn union(&mut self, a: usize, b: usize, rule: RewriteRuleId) -> usize {
         let ra = self.find(a);
         let rb = self.find(b);
+        if ra >= self.classes.len() || rb >= self.classes.len() {
+            return ra;
+        }
         if ra == rb {
             return ra;
         }
@@ -132,19 +135,19 @@ impl BoundedEGraph {
     }
 
     pub fn node_cost(&self, node: ENodeOp, hw: &HardwareProfileCost) -> u32 {
+        let gm = hw.global_mem_cost_per_pass;
+        let gm2 = gm.saturating_mul(2);
         match node {
-            ENodeOp::LoadA | ENodeOp::LoadB => hw.global_mem_cost_per_pass,
-            ENodeOp::DeQuantInt4(_) => hw.global_mem_cost_per_pass + 12,
-            ENodeOp::RnsLift(_, PrecisionMode::Rns4Vec4) => hw.global_mem_cost_per_pass + 8,
-            ENodeOp::RnsLift(_, _) => hw.global_mem_cost_per_pass + 16,
-            ENodeOp::MatMul(_, _, PrecisionMode::Rns4Vec4) => {
-                hw.global_mem_cost_per_pass * 2 + hw.alu_cost_rns4
-            }
-            ENodeOp::MatMul(_, _, _) => hw.global_mem_cost_per_pass * 2 + hw.alu_cost_rns8,
-            ENodeOp::BiasAdd(_) => hw.global_mem_cost_per_pass + 6,
-            ENodeOp::SiluQ824(_) => hw.global_mem_cost_per_pass + 18,
-            ENodeOp::GeluQ824(_) => hw.global_mem_cost_per_pass + 22,
-            ENodeOp::ReQuantInt8(_) => hw.global_mem_cost_per_pass + 10,
+            ENodeOp::LoadA | ENodeOp::LoadB => gm,
+            ENodeOp::DeQuantInt4(_) => gm.saturating_add(12),
+            ENodeOp::RnsLift(_, PrecisionMode::Rns4Vec4) => gm.saturating_add(8),
+            ENodeOp::RnsLift(_, _) => gm.saturating_add(16),
+            ENodeOp::MatMul(_, _, PrecisionMode::Rns4Vec4) => gm2.saturating_add(hw.alu_cost_rns4),
+            ENodeOp::MatMul(_, _, _) => gm2.saturating_add(hw.alu_cost_rns8),
+            ENodeOp::BiasAdd(_) => gm.saturating_add(6),
+            ENodeOp::SiluQ824(_) => gm.saturating_add(18),
+            ENodeOp::GeluQ824(_) => gm.saturating_add(22),
+            ENodeOp::ReQuantInt8(_) => gm.saturating_add(10),
             ENodeOp::FusedKernel {
                 precision,
                 prologue,
@@ -153,27 +156,26 @@ impl BoundedEGraph {
                 has_gelu,
                 has_requant,
             } => {
-                let mut c = hw.global_mem_cost_per_pass * 2;
-                c += match precision {
+                let mut c = gm2.saturating_add(match precision {
                     PrecisionMode::Rns4Vec4 => hw.alu_cost_rns4,
-                    PrecisionMode::Ozaki4Int8 | PrecisionMode::Q824Fixed => hw.alu_cost_rns4 + 4,
-                    PrecisionMode::Rns5Fast => hw.alu_cost_rns4 + 10,
+                    PrecisionMode::Ozaki4Int8 | PrecisionMode::Q824Fixed => hw.alu_cost_rns4.saturating_add(4),
+                    PrecisionMode::Rns5Fast => hw.alu_cost_rns4.saturating_add(10),
                     PrecisionMode::Rns8Full => hw.alu_cost_rns8,
-                };
+                });
                 if prologue != PrologueOp::None {
-                    c += 8;
+                    c = c.saturating_add(8);
                 }
                 if has_bias {
-                    c += 3;
+                    c = c.saturating_add(3);
                 }
                 if has_silu {
-                    c += 10;
+                    c = c.saturating_add(10);
                 }
                 if has_gelu {
-                    c += 12;
+                    c = c.saturating_add(12);
                 }
                 if has_requant {
-                    c += 5;
+                    c = c.saturating_add(5);
                 }
                 c
             }
@@ -187,7 +189,7 @@ impl BoundedEGraph {
         let mut best_cost = u32::MAX;
         for &node in cls.nodes.iter() {
             let c = self.node_cost(node, hw);
-            if c < best_cost {
+            if best_node.is_none() || c < best_cost {
                 best_cost = c;
                 best_node = Some(node);
             }
@@ -220,10 +222,11 @@ pub fn saturate_and_extract_program(
     };
     let a_lifted = eg.add_node(ENodeOp::RnsLift(a_in, prog.precision));
     let mut cur = eg.add_node(ENodeOp::MatMul(a_lifted, b, prog.precision));
-    let mut initial_cost = eg.node_cost(ENodeOp::LoadA, hw)
-        + eg.node_cost(ENodeOp::LoadB, hw)
-        + eg.node_cost(ENodeOp::RnsLift(a_in, prog.precision), hw)
-        + eg.node_cost(ENodeOp::MatMul(a_lifted, b, prog.precision), hw);
+    let mut initial_cost = eg
+        .node_cost(ENodeOp::LoadA, hw)
+        .saturating_add(eg.node_cost(ENodeOp::LoadB, hw))
+        .saturating_add(eg.node_cost(ENodeOp::RnsLift(a_in, prog.precision), hw))
+        .saturating_add(eg.node_cost(ENodeOp::MatMul(a_lifted, b, prog.precision), hw));
 
     let mut has_bias = false;
     let mut has_silu = false;
@@ -233,22 +236,22 @@ pub fn saturate_and_extract_program(
         match op {
             EpilogueOp::BiasAdd => {
                 cur = eg.add_node(ENodeOp::BiasAdd(cur));
-                initial_cost += eg.node_cost(ENodeOp::BiasAdd(cur), hw);
+                initial_cost = initial_cost.saturating_add(eg.node_cost(ENodeOp::BiasAdd(cur), hw));
                 has_bias = true;
             }
             EpilogueOp::SiluQ824 => {
                 cur = eg.add_node(ENodeOp::SiluQ824(cur));
-                initial_cost += eg.node_cost(ENodeOp::SiluQ824(cur), hw);
+                initial_cost = initial_cost.saturating_add(eg.node_cost(ENodeOp::SiluQ824(cur), hw));
                 has_silu = true;
             }
             EpilogueOp::GeluQ824 => {
                 cur = eg.add_node(ENodeOp::GeluQ824(cur));
-                initial_cost += eg.node_cost(ENodeOp::GeluQ824(cur), hw);
+                initial_cost = initial_cost.saturating_add(eg.node_cost(ENodeOp::GeluQ824(cur), hw));
                 has_gelu = true;
             }
             EpilogueOp::ReQuantInt8 => {
                 cur = eg.add_node(ENodeOp::ReQuantInt8(cur));
-                initial_cost += eg.node_cost(ENodeOp::ReQuantInt8(cur), hw);
+                initial_cost = initial_cost.saturating_add(eg.node_cost(ENodeOp::ReQuantInt8(cur), hw));
                 has_requant = true;
             }
             EpilogueOp::ClampSubnormalFtz => {}
@@ -320,12 +323,18 @@ pub fn verify_rewrite_certificate(
     if !before.validate() || !after.validate() {
         return false;
     }
-    if before.m != after.m || before.n != after.n || before.k != after.k {
+    if before.m != after.m
+        || before.n != after.n
+        || before.k != after.k
+        || before.k_split != after.k_split
+        || before.flags != after.flags
+    {
         return false;
     }
     if before.precision != after.precision {
         let promoted = rules.contains(&RewriteRuleId::PromoteRns4FastPath)
             && int8_domain_proven
+            && matches!(before.precision, PrecisionMode::Rns8Full | PrecisionMode::Rns5Fast)
             && after.precision == PrecisionMode::Rns4Vec4
             && before.k <= 102_800;
         if !promoted {
@@ -362,5 +371,16 @@ mod tests {
         assert!(cert.extracted_cost < cert.initial_cost);
         assert_eq!(opt.precision, PrecisionMode::Rns4Vec4);
         assert!(cert.rules.contains(&RewriteRuleId::PromoteRns4FastPath));
+        let mut bad_after = opt;
+        bad_after.k_split = 64;
+        assert!(!verify_rewrite_certificate(&prog, &bad_after, &cert.rules, true));
+        let max_hw = HardwareProfileCost {
+            global_mem_cost_per_pass: u32::MAX,
+            ..hw
+        };
+        let mut eg = BoundedEGraph::new();
+        let n0 = eg.add_node(ENodeOp::LoadA);
+        assert_eq!(eg.union(0, 99, RewriteRuleId::ElideIdentityRoundtrip), 0);
+        assert!(eg.extract_best(n0, &max_hw).is_some());
     }
 }

@@ -135,7 +135,7 @@ impl LazyBisectionFsm {
             ) => {
                 let width = self.hi - self.lo;
                 let expected = width.min(self.radix) as usize;
-                if segment_count == 0 || segment_count > expected {
+                if segment_count != expected {
                     return Err(BisectionError::UnexpectedSegmentIndex {
                         idx: segment_count,
                         segments: expected,
@@ -239,5 +239,13 @@ mod tests {
         };
         assert!(verdict.slashed_defender);
         assert_eq!(fsm.bonds(), (0, 1_000));
+        let Ok(mut short_fsm) = LazyBisectionFsm::try_new(0, 16_777_216, 16, 1_000, 1_000) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(
+            short_fsm.step(BisectionEvent::DefenderCommitsSegments { segment_count: 1 }),
+            Err(BisectionError::UnexpectedSegmentIndex { idx: 1, segments: 16 })
+        );
     }
 }

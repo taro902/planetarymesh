@@ -5,7 +5,7 @@ import type { WorkerInitPayload } from "../worker_pool_spawner.js";
 
 interface NetworkWasmExports {
   pm_net_dcsctp_can_send(bufferedBytes: number, bdpBytes: number, packetBytes: number): number;
-  pm_net_weibull_probe_secs(sessionAgeSecs: number): number;
+  pm_net_weibull_probe_secs(sessionAgeSecs: bigint): number;
 }
 
 interface NetworkCommand {
@@ -59,9 +59,9 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | NetworkCommand>) => {
   }
 
   if (msg.type === "pm_tx_gate") {
-    const buffered = msg.bufferedBytes ?? 0;
-    const bdp = msg.bdpBytes ?? 131072;
-    const pkt = msg.packetBytes ?? WIRE_MAX_PACKET_BYTES;
+    const buffered = Number.isFinite(msg.bufferedBytes) ? Math.max(0, Math.floor(msg.bufferedBytes as number)) : 0;
+    const bdp = Number.isFinite(msg.bdpBytes) ? Math.max(0, Math.floor(msg.bdpBytes as number)) : 131072;
+    const pkt = Number.isFinite(msg.packetBytes) ? Math.max(0, Math.floor(msg.packetBytes as number)) : WIRE_MAX_PACKET_BYTES;
     const allowed =
       wasmExports !== null && typeof wasmExports.pm_net_dcsctp_can_send === "function"
         ? wasmExports.pm_net_dcsctp_can_send(buffered, bdp, pkt) === 1
@@ -71,10 +71,10 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | NetworkCommand>) => {
   }
 
   if (msg.type === "pm_weibull_probe") {
-    const age = msg.sessionAgeSecs ?? 10;
+    const age = Number.isFinite(msg.sessionAgeSecs) ? Math.max(0, Math.floor(msg.sessionAgeSecs as number)) : 10;
     const nextSecs =
       wasmExports !== null && typeof wasmExports.pm_net_weibull_probe_secs === "function"
-        ? wasmExports.pm_net_weibull_probe_secs(age)
+        ? Number(wasmExports.pm_net_weibull_probe_secs(BigInt(age))) >>> 0
         : 15;
     self.postMessage({ type: "pm_weibull_probe_result", nextProbeSecs: nextSecs });
     return;

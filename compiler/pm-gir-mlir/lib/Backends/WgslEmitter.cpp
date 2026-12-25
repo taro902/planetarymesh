@@ -34,7 +34,9 @@ void emitQ824Helper(llvm::raw_ostream &os) {
      << "  let a_lo = a & 4095;\n"
      << "  let b_hi = b >> 12;\n"
      << "  let b_lo = b & 4095;\n"
-     << "  return (a_hi * b_hi) + ((a_hi * b_lo + a_lo * b_hi) >> 12) + ((a_lo * b_lo) >> 24);\n"
+     << "  let mid = a_hi * b_lo + a_lo * b_hi;\n"
+     << "  let lo_carry = (((mid & 4095) << 12) + (a_lo * b_lo)) >> 24;\n"
+     << "  return (a_hi * b_hi) + (mid >> 12) + lo_carry;\n"
      << "}\n\n";
 }
 
@@ -76,6 +78,7 @@ LogicalResult emitKernelToWgsl(KernelOp kernel, llvm::raw_ostream &os,
     emitQ824Helper(os);
   }
 
+  const uint32_t smemVec4Count = (smemWords / 4u) > 0u ? (smemWords / 4u) : 1u;
   os << "struct KernelParams {\n"
      << "  m: u32,\n"
      << "  n: u32,\n"
@@ -86,7 +89,7 @@ LogicalResult emitKernelToWgsl(KernelOp kernel, llvm::raw_ostream &os,
      << "@group(0) @binding(1) var<storage, read> buf_lhs: array<f32>;\n"
      << "@group(0) @binding(2) var<storage, read> buf_rhs: array<f32>;\n"
      << "@group(0) @binding(3) var<storage, read_write> buf_out: array<f32>;\n"
-     << "var<workgroup> smem_tile: array<vec4<f32>, " << (smemWords / 4u) << "u>;\n\n"
+     << "var<workgroup> smem_tile: array<vec4<f32>, " << smemVec4Count << "u>;\n\n"
      << "@compute @workgroup_size(" << wgX << "u, " << wgY << "u, 1u)\n"
      << "fn " << kernel.getSymName() << "(\n"
      << "  @builtin(global_invocation_id) gid: vec3<u32>,\n"
@@ -102,11 +105,17 @@ LogicalResult emitKernelToWgsl(KernelOp kernel, llvm::raw_ostream &os,
       os << "  workgroupBarrier();\n";
     } else if (auto gemm = dyn_cast<GemmOp>(op)) {
       os << "  for (var kk: u32 = 0u; kk < params.k; kk = kk + 1u) {\n"
-         << "    if (in_bounds) {\n"
-         << "      let a_v = pmgir_ftz_f32(buf_lhs[row * params.stride_pad64 + kk]);\n"
-         << "      let b_v = pmgir_ftz_f32(buf_rhs[kk * params.stride_pad64 + col]);\n"
-         << "      acc = pmgir_ftz_f32(acc + a_v * b_v);\n"
-         << "    }\n"
+         << "    if (in_bounds) {\n";
+      if (options.emitFtzHelpers) {
+        os << "      let a_v = pmgir_ftz_f32(buf_lhs[row * params.stride_pad64 + kk]);\n"
+           << "      let b_v = pmgir_ftz_f32(buf_rhs[kk * params.stride_pad64 + col]);\n"
+           << "      acc = pmgir_ftz_f32(acc + a_v * b_v);\n";
+      } else {
+        os << "      let a_v = buf_lhs[row * params.stride_pad64 + kk];\n"
+           << "      let b_v = buf_rhs[kk * params.stride_pad64 + col];\n"
+           << "      acc = acc + a_v * b_v;\n";
+      }
+      os << "    }\n"
          << "  }\n";
       (void)gemm;
     } else if (auto rnsFma = dyn_cast<RnsFmaTileOp>(op)) {
@@ -132,7 +141,9 @@ LogicalResult emitKernelToWgsl(KernelOp kernel, llvm::raw_ostream &os,
 
   os << "  workgroupBarrier();\n"
      << "  if (in_bounds) {\n"
-     << "    buf_out[row * params.stride_pad64 + col] = pmgir_ftz_f32(acc);\n"
+     << (options.emitFtzHelpers
+             ? "    buf_out[row * params.stride_pad64 + col] = pmgir_ftz_f32(acc);\n"
+             : "    buf_out[row * params.stride_pad64 + col] = acc;\n")
      << "  }\n"
      << "  _ = lid.x;\n"
      << "  _ = smem_tile[0u];\n"

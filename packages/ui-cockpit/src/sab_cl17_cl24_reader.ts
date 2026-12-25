@@ -1,26 +1,6 @@
-export const CL17_WORD_OFFSET = 544;
-export const CL18_WORD_OFFSET = 576;
-export const CL19_WORD_OFFSET = 608;
-export const CL20_WORD_OFFSET = 640;
-export const CL21_WORD_OFFSET = 672;
-export const CL22_WORD_OFFSET = 704;
-export const CL23_WORD_OFFSET = 736;
-export const CL24_WORD_OFFSET = 768;
-
-export const CL17_MAGIC = 0x504d4d4c;
-export const CL18_MAGIC = 0x504d4750;
-export const CL19_MAGIC = 0x504d4547;
-export const CL20_MAGIC = 0x504d4653;
-export const CL21_MAGIC = 0x504d4453;
-export const CL22_MAGIC = 0x504d524c;
-export const CL23_MAGIC = 0x504d4c46;
-export const CL24_MAGIC = 0x504d4c50;
-
-export const CL17_CL24_VERSION = 1;
-export const CL_WORDS = 32;
-export const CL_CHECKSUM_WORD = 22;
-
-export const FNV_OFFSET_BASIS = 0x811c9dc5;
+export const CL17_WORD_OFFSET = 544, CL18_WORD_OFFSET = 576, CL19_WORD_OFFSET = 608, CL20_WORD_OFFSET = 640, CL21_WORD_OFFSET = 672, CL22_WORD_OFFSET = 704, CL23_WORD_OFFSET = 736, CL24_WORD_OFFSET = 768;
+export const CL17_MAGIC = 0x504d4d4c, CL18_MAGIC = 0x504d4750, CL19_MAGIC = 0x504d4547, CL20_MAGIC = 0x504d4653, CL21_MAGIC = 0x504d4453, CL22_MAGIC = 0x504d524c, CL23_MAGIC = 0x504d4c46, CL24_MAGIC = 0x504d4c50;
+export const CL17_CL24_VERSION = 1, CL_WORDS = 32, CL_CHECKSUM_WORD = 22, FNV_OFFSET_BASIS = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
 
 export function hashFnvWord(hash: number, word: number): number {
@@ -31,7 +11,7 @@ export function hashFnvWord(hash: number, word: number): number {
 
 export function fnv1a32Words(sabI32: Int32Array, base: number, count: number, atomic = false): number {
   let h = FNV_OFFSET_BASIS;
-  for (let i = 0; i < count; i += 1) h = hashFnvWord(h, (atomic ? Atomics.load(sabI32, base + i) : sabI32[base + i]) >>> 0);
+  for (let i = 0; i < count; i++) h = hashFnvWord(h, (atomic ? Atomics.load(sabI32, base + i) : sabI32[base + i]) >>> 0);
   return h >>> 0;
 }
 
@@ -45,7 +25,7 @@ export function writeCl17To24LineWithChecksum(
   const st = (i: number, v: number): void => { if (atomic) Atomics.store(sabI32, i, v | 0); else sabI32[i] = v | 0; };
   st(wordOffset, magic);
   st(wordOffset + 1, CL17_CL24_VERSION);
-  for (let i = 0; i < 20; i += 1) st(wordOffset + 2 + i, payload[i] ?? 0);
+  for (let i = 0; i < 20; i++) st(wordOffset + 2 + i, payload[i] ?? 0);
   const csum = fnv1a32Words(sabI32, wordOffset, CL_CHECKSUM_WORD, atomic);
   st(wordOffset + CL_CHECKSUM_WORD, csum);
   return csum;
@@ -267,55 +247,25 @@ const FIELDS: readonly (readonly string[])[] = [
 const MAGICS = [CL17_MAGIC, CL18_MAGIC, CL19_MAGIC, CL20_MAGIC, CL21_MAGIC, CL22_MAGIC, CL23_MAGIC, CL24_MAGIC];
 const OFFS = [CL17_WORD_OFFSET, CL18_WORD_OFFSET, CL19_WORD_OFFSET, CL20_WORD_OFFSET, CL21_WORD_OFFSET, CL22_WORD_OFFSET, CL23_WORD_OFFSET, CL24_WORD_OFFSET];
 
-const mkLine = (ks: readonly string[]): Record<string, number | boolean> => {
-  const o: Record<string, number | boolean> = { valid: false, magic: 0, version: 0, checksumOk: false };
-  for (let i = 0; i < ks.length; i += 1) o[ks[i]] = 0;
-  return o;
-};
-
+const mkL = (ks: readonly string[]): Record<string, number | boolean> => { const o: Record<string, number | boolean> = { valid: false, magic: 0, version: 0, checksumOk: false }; for (let i = 0; i < ks.length; i++) o[ks[i]] = 0; return o; };
 export class SabCl17Cl24Reader {
-  private readonly sabI32: Int32Array;
-  private readonly atomic: boolean;
-  private readonly scratch = new Uint32Array(CL_CHECKSUM_WORD);
-  private readonly lines: Record<string, number | boolean>[];
-  private readonly state: Cl17ToCl24Snapshot;
-
+  private readonly a: Int32Array; private readonly at: boolean; private readonly sc = new Uint32Array(22);
+  private readonly ls: Record<string, number | boolean>[]; private readonly st: Cl17ToCl24Snapshot;
   public constructor(sab: SharedArrayBuffer | ArrayBuffer) {
-    if (sab.byteLength < (CL24_WORD_OFFSET + CL_WORDS) * 4) throw new RangeError("SAB buffer too small for CL17-CL24 telemetry");
-    this.sabI32 = new Int32Array(sab);
-    this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
-    this.lines = FIELDS.map(mkLine);
-    this.state = {
-      cl17: this.lines[0] as unknown as Cl17MlaLatentTelemetry,
-      cl18: this.lines[1] as unknown as Cl18WebGpuProverTelemetry,
-      cl19: this.lines[2] as unknown as Cl19EagleDisaggTelemetry,
-      cl20: this.lines[3] as unknown as Cl20MpcFssTelemetry,
-      cl21: this.lines[4] as unknown as Cl21PqSigMixnetTelemetry,
-      cl22: this.lines[5] as unknown as Cl22RlnDhtTelemetry,
-      cl23: this.lines[6] as unknown as Cl23LatticePcdTelemetry,
-      cl24: this.lines[7] as unknown as Cl24LoraPirRagTelemetry,
-    };
+    if (sab.byteLength < 3200) throw new RangeError("SAB too small CL17-24");
+    this.a = new Int32Array(sab); this.at = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
+    const ls = this.ls = FIELDS.map(mkL);
+    this.st = { cl17: ls[0], cl18: ls[1], cl19: ls[2], cl20: ls[3], cl21: ls[4], cl22: ls[5], cl23: ls[6], cl24: ls[7] } as unknown as Cl17ToCl24Snapshot;
   }
-
-  public pollZeroAlloc(): Cl17ToCl24Snapshot {
-    for (let k = 0; k < 8; k += 1) this.readLine(OFFS[k], MAGICS[k], this.lines[k], FIELDS[k]);
-    return this.state;
-  }
-
-  private readLine(base: number, expectedMagic: number, dst: Record<string, number | boolean>, keys: readonly string[]): void {
-    const s = this.scratch;
-    let h = FNV_OFFSET_BASIS;
-    for (let i = 0; i < CL_CHECKSUM_WORD; i += 1) {
-      const w = (this.atomic ? Atomics.load(this.sabI32, base + i) : this.sabI32[base + i]) >>> 0;
-      s[i] = w;
-      h = hashFnvWord(h, w);
+  public pollZeroAlloc(): Cl17ToCl24Snapshot { for (let k = 0; k < 8; k++) this.rl(OFFS[k], MAGICS[k], this.ls[k], FIELDS[k]); return this.st; }
+  private rl(b: number, mg: number, d: Record<string, number | boolean>, ks: readonly string[]): void {
+    const s = this.sc; let ok = false;
+    for (let t = 0; t < (this.at ? 2 : 1) && !ok; t++) {
+      let h = FNV_OFFSET_BASIS;
+      for (let i = 0; i < 22; i++) { const w = (this.at ? Atomics.load(this.a, b + i) : this.a[b + i]) >>> 0; h = hashFnvWord(h, s[i] = w); }
+      ok = ((this.at ? Atomics.load(this.a, b + 22) : this.a[b + 22]) >>> 0) === (h >>> 0);
     }
-    const stored = (this.atomic ? Atomics.load(this.sabI32, base + CL_CHECKSUM_WORD) : this.sabI32[base + CL_CHECKSUM_WORD]) >>> 0;
-    const ok = stored === (h >>> 0);
-    dst.magic = s[0];
-    dst.version = s[1];
-    dst.checksumOk = ok;
-    dst.valid = s[0] === expectedMagic && s[1] === CL17_CL24_VERSION && ok;
-    for (let i = 0; i < keys.length; i += 1) dst[keys[i]] = s[2 + i];
+    d.magic = s[0]; d.version = s[1]; d.checksumOk = ok; d.valid = s[0] === mg && s[1] === 1 && ok;
+    for (let i = 0; i < ks.length; i++) d[ks[i]] = s[2 + i];
   }
 }

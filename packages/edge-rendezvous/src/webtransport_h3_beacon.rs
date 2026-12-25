@@ -247,7 +247,7 @@ impl WebTransportH3Beacon {
             hdr.symbol_or_base,
             emit_count as u16,
             reply_payload_len as u16,
-            ((now_ms * 1_000) & 0x00FF_FFFF) as u32,
+            ((now_ms.wrapping_mul(1_000)) & 0x00FF_FFFF) as u32,
             0,
         ) else {
             return Err(BeaconError::InvalidWireHeader);
@@ -313,7 +313,7 @@ fn build_pong_reply(
         req_hdr.symbol_or_base,
         1,
         8,
-        ((now_ms * 1_000) & 0x00FF_FFFF) as u32,
+        ((now_ms.wrapping_mul(1_000)) & 0x00FF_FFFF) as u32,
         0,
     ) else {
         return Err(BeaconError::InvalidWireHeader);

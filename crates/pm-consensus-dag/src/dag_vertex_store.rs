@@ -163,6 +163,14 @@ impl DagVertexStore {
         }
 
         let quorum = quorum_threshold(self.committee_size);
+        if self.committee_size == 0 || self.committee_size > 64 {
+            return InsertVertexResult::InsufficientQuorum;
+        }
+        for bit_idx in self.committee_size..64 {
+            if ((vertex.signer_bitmap[bit_idx >> 3] >> (bit_idx & 7)) & 1) != 0 {
+                return InsertVertexResult::InsufficientQuorum;
+            }
+        }
         if bitmap_popcount(&vertex.signer_bitmap) < quorum {
             return InsertVertexResult::InsufficientQuorum;
         }
@@ -184,14 +192,14 @@ impl DagVertexStore {
         }
 
         if vertex.round > 0 {
-            if vertex.parents.len() < quorum {
+            if vertex.parents.len() < quorum || !vertex.parents.windows(2).all(|w| w[0] < w[1]) {
                 return InsertVertexResult::MissingParents;
             }
             for parent_dig in vertex.parents.iter() {
                 let Some(parent_v) = self.vertices_by_digest.get(parent_dig) else {
                     return InsertVertexResult::MissingParents;
                 };
-                if parent_v.round + 1 != vertex.round {
+                if parent_v.round.checked_add(1) != Some(vertex.round) {
                     return InsertVertexResult::MissingParents;
                 }
             }

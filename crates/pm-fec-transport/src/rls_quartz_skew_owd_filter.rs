@@ -152,11 +152,23 @@ impl RlsQuartzSkewOwdFilter {
         let px0 = self.p00 + self.p01 * t_s;
         let px1 = self.p10 + self.p11 * t_s;
         let denom = RLS_FORGETTING_LAMBDA + px0 + t_s * px1;
-        if denom > 1.0e-12 {
+        if denom.is_finite() && denom > 1.0e-12 {
             let k0 = px0 / denom;
             let k1 = px1 / denom;
-            self.theta_beta_us += k0 * innovation;
+            let next_beta = self.theta_beta_us + k0 * innovation;
             let next_alpha = self.theta_alpha_ppm + k1 * innovation;
+            if !next_beta.is_finite() || !next_alpha.is_finite() {
+                self.ntp_reset_count = self.ntp_reset_count.saturating_add(1);
+                self.reset_state(now_us, y);
+                return OwdFilterOutput {
+                    raw_owd_us,
+                    corrected_owd_us: y,
+                    queuing_delay_us: 0,
+                    estimated_skew_ppm: 0.0,
+                    ntp_jump_detected: true,
+                };
+            }
+            self.theta_beta_us = next_beta;
             self.theta_alpha_ppm = if next_alpha < -QUARTZ_MAX_SKEW_PPM {
                 -QUARTZ_MAX_SKEW_PPM
             } else if next_alpha > QUARTZ_MAX_SKEW_PPM {
@@ -167,10 +179,25 @@ impl RlsQuartzSkewOwdFilter {
 
             let xp0 = self.p00 + t_s * self.p10;
             let xp1 = self.p01 + t_s * self.p11;
-            self.p00 = (self.p00 - k0 * xp0) / RLS_FORGETTING_LAMBDA;
-            self.p01 = (self.p01 - k0 * xp1) / RLS_FORGETTING_LAMBDA;
-            self.p10 = (self.p10 - k1 * xp0) / RLS_FORGETTING_LAMBDA;
-            self.p11 = (self.p11 - k1 * xp1) / RLS_FORGETTING_LAMBDA;
+            let np00 = ((self.p00 - k0 * xp0) / RLS_FORGETTING_LAMBDA).clamp(-1.0e8, 1.0e8);
+            let np01 = ((self.p01 - k0 * xp1) / RLS_FORGETTING_LAMBDA).clamp(-1.0e8, 1.0e8);
+            let np10 = ((self.p10 - k1 * xp0) / RLS_FORGETTING_LAMBDA).clamp(-1.0e8, 1.0e8);
+            let np11 = ((self.p11 - k1 * xp1) / RLS_FORGETTING_LAMBDA).clamp(-1.0e8, 1.0e8);
+            if !np00.is_finite() || !np01.is_finite() || !np10.is_finite() || !np11.is_finite() {
+                self.ntp_reset_count = self.ntp_reset_count.saturating_add(1);
+                self.reset_state(now_us, y);
+                return OwdFilterOutput {
+                    raw_owd_us,
+                    corrected_owd_us: y,
+                    queuing_delay_us: 0,
+                    estimated_skew_ppm: 0.0,
+                    ntp_jump_detected: true,
+                };
+            }
+            self.p00 = np00;
+            self.p01 = np01;
+            self.p10 = np10;
+            self.p11 = np11;
         }
 
         let corrected = y - self.theta_alpha_ppm * t_s;
@@ -220,5 +247,17 @@ mod tests {
         assert!(jump.ntp_jump_detected);
         assert_eq!(filter.ntp_reset_count(), 1);
         assert_eq!(filter.estimated_skew_ppm(), 0.0);
+    }
+
+    #[test]
+    fn rls_survives_40k_constant_timestamp_samples_without_nan() {
+        let mut filter = RlsQuartzSkewOwdFilter::new();
+        for _ in 0..40_000 {
+            let out = filter.observe(0, 25_000);
+            assert!(out.estimated_skew_ppm.is_finite());
+        }
+        let next = filter.observe(1_000_000, 25_050);
+        assert!(next.estimated_skew_ppm.is_finite());
+        assert!(next.corrected_owd_us.is_finite());
     }
 }

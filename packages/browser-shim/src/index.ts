@@ -50,6 +50,8 @@ export class PlanetaryMeshBrowserRuntime {
   private sab: SabBootstrapHandle | null = null;
   private identity: NonExtractableIdentity | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private unsubVisibility: (() => void) | null = null;
+  private startGen = 0;
 
   public constructor(cfg: PlanetaryMeshBootConfig) {
     this.tabId = `tab_${Math.random().toString(36).slice(2)}_${Date.now().toString(36)}`;
@@ -58,17 +60,27 @@ export class PlanetaryMeshBrowserRuntime {
     this.visibility = new VisibilityWakeLockBridge();
     this.pool = new WorkerPoolSpawner();
     this.transport = new WebTransportBootstrapClient(cfg.bootstrap);
-    void cfg;
   }
 
   public async start(cfg: PlanetaryMeshBootConfig): Promise<LeaseElectionState> {
-    this.identity = await generateNonExtractableIdentity();
+    const gen = ++this.startGen;
+    if (this.heartbeatTimer !== null) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+    if (this.unsubVisibility !== null) {
+      this.unsubVisibility();
+      this.unsubVisibility = null;
+    }
+    const id = await generateNonExtractableIdentity();
+    if (gen !== this.startGen) return this.election.getState();
+    this.identity = id;
     this.sab = bootstrapSabMemory(cfg.forceSabFallback === true);
     if (!validateSabControlWords(this.sab.ctrlI32, this.sab.mode === "shared_array_buffer")) {
       throw new Error("SAB control page failed invariant validation");
     }
 
-    this.visibility.subscribe((vs) => {
+    this.unsubVisibility = this.visibility.subscribe((vs) => {
       this.pool.broadcastVisibility(vs.hidden);
     });
     this.visibility.start();
@@ -78,6 +90,7 @@ export class PlanetaryMeshBrowserRuntime {
     }, 5000);
 
     const leaseState = await this.election.elect();
+    if (gen !== this.startGen) return this.election.getState();
     if (leaseState.role === "primary_leader") {
       const offscreen =
         cfg.canvas !== undefined && typeof cfg.canvas.transferControlToOffscreen === "function"
@@ -85,6 +98,10 @@ export class PlanetaryMeshBrowserRuntime {
           : undefined;
       this.pool.spawnAll(cfg.workers, this.sab, offscreen);
       await this.transport.connect();
+      if (gen !== this.startGen) {
+        this.transport.close();
+        this.pool.terminateAll();
+      }
     }
     return leaseState;
   }
@@ -102,9 +119,14 @@ export class PlanetaryMeshBrowserRuntime {
   }
 
   public stop(): void {
+    this.startGen += 1;
     if (this.heartbeatTimer !== null) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
+    }
+    if (this.unsubVisibility !== null) {
+      this.unsubVisibility();
+      this.unsubVisibility = null;
     }
     this.visibility.stop();
     this.pool.terminateAll();

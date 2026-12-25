@@ -269,6 +269,10 @@ pub const fn sigmoid_f32_det(x: f32) -> f32 {
 #[must_use]
 pub const fn silu_f32_det(x: f32) -> f32 {
     let clean = f32::from_bits(ftz_canonical_bits(x.to_bits()));
+    let bits = clean.to_bits();
+    if bits == NEG_INF_BITS {
+        return f32::from_bits(CANONICAL_ZERO_BITS);
+    }
     f32::from_bits(ftz_canonical_bits((clean * sigmoid_f32_det(clean)).to_bits()))
 }
 

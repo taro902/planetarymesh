@@ -46,6 +46,9 @@ export class LeaderWebLockElection {
   }
 
   public async elect(): Promise<LeaseElectionState> {
+    if (this.abortController !== null || this.releaseResolver !== null) {
+      this.release();
+    }
     const locks = this.getLocksApi();
     if (locks === null) {
       this.role = "primary_leader";
@@ -125,7 +128,7 @@ export class LeaderWebLockElection {
 
   private notify(): void {
     const snap = this.getState();
-    for (const fn of this.listeners) {
+    for (const fn of [...this.listeners]) {
       fn(snap);
     }
   }

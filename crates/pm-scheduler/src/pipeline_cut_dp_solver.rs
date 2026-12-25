@@ -45,12 +45,12 @@ pub fn solve_pipeline_cut_dp(
         return Err(PipelineCutError::InvalidLayerOrStageCount);
     }
 
-    let mut pref_flops = [0u64; PIPELINE_MAX_LAYERS + 1];
-    let mut pref_vram = [0u64; PIPELINE_MAX_LAYERS + 1];
+    let mut pref_flops = [0u128; PIPELINE_MAX_LAYERS + 1];
+    let mut pref_vram = [0u128; PIPELINE_MAX_LAYERS + 1];
     let mut i = 0;
     while i < l_count {
-        pref_flops[i + 1] = pref_flops[i].saturating_add(layers[i].compute_flops_m);
-        pref_vram[i + 1] = pref_vram[i].saturating_add(layers[i].vram_bytes);
+        pref_flops[i + 1] = pref_flops[i] + (layers[i].compute_flops_m as u128);
+        pref_vram[i + 1] = pref_vram[i] + (layers[i].vram_bytes as u128);
         i += 1;
     }
 
@@ -61,7 +61,7 @@ pub fn solve_pipeline_cut_dp(
     let mut s = 1usize;
     while s <= s_count {
         let stage = stages[s - 1];
-        let speed = stage.speed_mflops_per_ms.max(1);
+        let speed = stage.speed_mflops_per_ms.max(1) as u128;
         let egress = stage.egress_bytes_per_ms.max(1);
 
         let mut end = s;
@@ -71,9 +71,10 @@ pub fn solve_pipeline_cut_dp(
                 let prev_cost = dp[s - 1][start];
                 if prev_cost != u64::MAX {
                     let vram = pref_vram[end] - pref_vram[start];
-                    if vram <= stage.vram_budget_bytes {
+                    if vram <= (stage.vram_budget_bytes as u128) {
                         let flops = pref_flops[end] - pref_flops[start];
-                        let comp_ms = flops.div_ceil(speed);
+                        let comp_ms_u128 = flops.div_ceil(speed);
+                        let comp_ms = u64::try_from(comp_ms_u128).unwrap_or(u64::MAX);
                         let comm_ms = if s < s_count {
                             layers[end - 1].output_activation_bytes.div_ceil(egress)
                         } else {
@@ -153,5 +154,15 @@ mod tests {
         assert_eq!(plan.layer_starts[2], 4);
         assert_eq!(plan.layer_ends[2], 6);
         assert_eq!(plan.bottleneck_ms, 21);
+        let huge_layers = [
+            PipelineLayerSpec { compute_flops_m: 1, vram_bytes: u64::MAX, output_activation_bytes: 0 },
+            PipelineLayerSpec { compute_flops_m: 1, vram_bytes: 100, output_activation_bytes: 0 },
+            PipelineLayerSpec { compute_flops_m: 1, vram_bytes: 100, output_activation_bytes: 0 },
+        ];
+        let tiny_stages = [
+            PipelineStageSpec { speed_mflops_per_ms: 1, vram_budget_bytes: u64::MAX, egress_bytes_per_ms: 1 },
+            PipelineStageSpec { speed_mflops_per_ms: 1, vram_budget_bytes: 10, egress_bytes_per_ms: 1 },
+        ];
+        assert_eq!(solve_pipeline_cut_dp(&huge_layers, &tiny_stages), Err(PipelineCutError::InfeasibleVramAssignment));
     }
 }

@@ -85,7 +85,7 @@ pub struct BandedRlncPacket {
 pub fn make_banded_repair_coeffs(repair_index: usize) -> [u8; RLNC_WINDOW] {
     let mut row = [0u8; RLNC_WINDOW];
     if (repair_index % 8) == 7 {
-        let x = ((repair_index + 1) & 0xFF) as u8;
+        let x = (repair_index.wrapping_add(1) & 0xFF) as u8;
         let mut cur = 1u8;
         for c in 0..RLNC_WINDOW {
             row[c] = cur;
@@ -96,10 +96,11 @@ pub fn make_banded_repair_coeffs(repair_index: usize) -> [u8; RLNC_WINDOW] {
             }
         }
     } else {
-        let start = (repair_index * 3) % RLNC_WINDOW;
+        let start = ((repair_index % RLNC_WINDOW) * 3) % RLNC_WINDOW;
+        let ri_mod = repair_index % 255;
         for off in 0..RLNC_BAND_WIDTH {
             let col = (start + off) % RLNC_WINDOW;
-            let val = (((repair_index * 17 + off * 31 + 1) % 255) + 1) as u8;
+            let val = (((ri_mod * 17 + off * 31 + 1) % 255) + 1) as u8;
             row[col] = val;
         }
     }
@@ -376,5 +377,13 @@ mod tests {
         };
         assert_eq!(recovered, sources);
         assert!(dec.row_ops_executed < 100);
+    }
+
+    #[test]
+    fn banded_repair_coeffs_handles_usize_max_index() {
+        let r_max = make_banded_repair_coeffs(usize::MAX);
+        let r_prev = make_banded_repair_coeffs(usize::MAX - 1);
+        assert!(r_max.iter().any(|&c| c != 0));
+        assert!(r_prev.iter().any(|&c| c != 0));
     }
 }

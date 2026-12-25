@@ -112,18 +112,33 @@ impl WorkStealingScientificDag {
         }
 
         let tid = self.task_count as u16;
-        let mut unmet = 0u8;
-        let mut d = 0usize;
-        while d < (spec.dep_count as usize) {
-            let dep_id = spec.deps[d] as usize;
+        let dep_n = spec.dep_count as usize;
+        let mut check = 0usize;
+        while check < dep_n {
+            let dep_id = spec.deps[check] as usize;
             if dep_id >= self.task_count {
-                return Err(DagError::InvalidTaskId(spec.deps[d]));
+                return Err(DagError::InvalidTaskId(spec.deps[check]));
             }
             if self.tasks[dep_id].state != DagTaskState::Completed {
-                let cnt = self.tasks[dep_id].dependent_count as usize;
-                if cnt >= DAG_MAX_DEPS_PER_TASK {
+                let mut dup = 0usize;
+                while dup < check {
+                    if spec.deps[dup] as usize == dep_id {
+                        return Err(DagError::InvalidTaskId(spec.deps[check]));
+                    }
+                    dup += 1;
+                }
+                if (self.tasks[dep_id].dependent_count as usize) >= DAG_MAX_DEPS_PER_TASK {
                     return Err(DagError::DependencyOverflow);
                 }
+            }
+            check += 1;
+        }
+        let mut unmet = 0u8;
+        let mut d = 0usize;
+        while d < dep_n {
+            let dep_id = spec.deps[d] as usize;
+            if self.tasks[dep_id].state != DagTaskState::Completed {
+                let cnt = self.tasks[dep_id].dependent_count as usize;
                 self.tasks[dep_id].dependents[cnt] = tid;
                 self.tasks[dep_id].dependent_count += 1;
                 unmet += 1;
@@ -271,5 +286,27 @@ mod tests {
         assert_eq!(dag.complete_task(t0), Ok(0));
         assert_eq!(dag.complete_task(t1), Ok(1));
         assert_eq!(dag.task_state(t2), Some(DagTaskState::Ready));
+        let Ok(t3) = dag.submit_task(DagTaskSpec {
+            task_id: 3,
+            owner_worker: 0,
+            cost_units: 5,
+            deps: [0; 4],
+            dep_count: 0,
+        }) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(
+            dag.submit_task(DagTaskSpec {
+                task_id: 4,
+                owner_worker: 0,
+                cost_units: 5,
+                deps: [t3, t3, 0, 0],
+                dep_count: 2,
+            }),
+            Err(DagError::InvalidTaskId(t3))
+        );
+        assert_eq!(dag.pop_or_steal(0), Ok(Some(t3)));
+        assert_eq!(dag.complete_task(t3), Ok(0));
     }
 }

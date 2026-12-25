@@ -165,6 +165,9 @@ pub fn lrc_reconstruct_all_data(
     let mut block_len = 0usize;
     for (idx, slot) in available.iter().enumerate() {
         if let Some(blk) = slot {
+            if blk.is_empty() {
+                return None;
+            }
             if block_len == 0 {
                 block_len = blk.len();
             } else if blk.len() != block_len {

@@ -1,4 +1,6 @@
-use pm_abi::sab_ext_cl5_cl8::{init_sab_ext_region, validate_sab_ext_region};
+use pm_abi::sab_ext_cl5_cl8::{
+    SAB_TOTAL_BYTES_LOCKED, init_sab_ext_region, validate_sab_ext_region,
+};
 use pm_consensus_dag::dag_vertex_store::quorum_threshold;
 use pm_fec_transport::coupled_multipath_olia::{CoupledOliaController, MSS_PAYLOAD_BYTES};
 use pm_numerics::adaptive_rns_4_5::{
@@ -12,16 +14,21 @@ use pm_zk_sumcheck::MAX_WIRE_PAYLOAD_BYTES;
 use pm_zk_sumcheck::field_ext2::Ext2;
 use pm_zk_sumcheck::folding_hypernova::Bisection16State;
 
+use crate::check_ptr_range;
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pm_sab_ext_init(
     sab_ptr: *mut u8,
     sab_len: usize,
     feature_mask: u32,
 ) -> i32 {
-    if sab_ptr.is_null() {
+    if !check_ptr_range(sab_ptr.addr(), sab_len) {
         return -1;
     }
-    let slice = unsafe { core::slice::from_raw_parts_mut(sab_ptr, sab_len) };
+    if sab_len < SAB_TOTAL_BYTES_LOCKED {
+        return -2;
+    }
+    let slice = unsafe { core::slice::from_raw_parts_mut(sab_ptr, SAB_TOTAL_BYTES_LOCKED) };
     if init_sab_ext_region(slice, feature_mask) {
         0
     } else {
@@ -31,10 +38,13 @@ pub unsafe extern "C" fn pm_sab_ext_init(
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pm_sab_ext_validate(sab_ptr: *const u8, sab_len: usize) -> i32 {
-    if sab_ptr.is_null() {
+    if !check_ptr_range(sab_ptr.addr(), sab_len) {
         return -1;
     }
-    let slice = unsafe { core::slice::from_raw_parts(sab_ptr, sab_len) };
+    if sab_len < SAB_TOTAL_BYTES_LOCKED {
+        return -2;
+    }
+    let slice = unsafe { core::slice::from_raw_parts(sab_ptr, SAB_TOTAL_BYTES_LOCKED) };
     if validate_sab_ext_region(slice) {
         0
     } else {
@@ -48,7 +58,7 @@ pub unsafe extern "C" fn pm_zk_verify_sumcheck_wire(
     proof_len: usize,
     num_vars: u32,
 ) -> i32 {
-    if proof_ptr.is_null() || proof_len > MAX_WIRE_PAYLOAD_BYTES {
+    if !check_ptr_range(proof_ptr.addr(), proof_len) || proof_len > MAX_WIRE_PAYLOAD_BYTES {
         return -1;
     }
     let expected_len = (num_vars as usize).saturating_mul(32).saturating_add(32);
@@ -144,5 +154,19 @@ pub extern "C" fn pm_opfs_lrc_repair_reads(missing_idx: u32) -> u32 {
         LRC_K as u32
     } else {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sab_ext_rejects_overflowing_and_short_lengths() {
+        let mut small = [0u8; 64];
+        assert_eq!(unsafe { pm_sab_ext_init(small.as_mut_ptr(), usize::MAX, 1) }, -1);
+        assert_eq!(unsafe { pm_sab_ext_validate(small.as_ptr(), usize::MAX) }, -1);
+        assert_eq!(unsafe { pm_sab_ext_init(small.as_mut_ptr(), small.len(), 1) }, -2);
+        assert_eq!(unsafe { pm_sab_ext_validate(small.as_ptr(), small.len()) }, -2);
     }
 }

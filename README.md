@@ -26,7 +26,7 @@
 >
 > | Verification Tier | Current Status | Scope |
 > | :--- | :--- | :--- |
-> | **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `290/290` Rust tests, `46/46` Chaos FMEA, `46/46` WGSL shaders, `31/31` Zig crypto tests |
+> | **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `316/316` Rust tests, `46/46` Chaos FMEA, `46/46` WGSL shaders, `31/31` Zig crypto tests |
 > | **Structural Audit** | Verified statically | [`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec), LLVM CT taint check, Aeneas `7`-crate / `28`-file manifest, `19/19` docs hygiene |
 > | **Hardware-Pending** | Needs contributors | Bare-metal Dudect `1M`, physical 4-browser WebGPU silicon, live EasyCrypt solver, `2+` multi-ASN VPS soak |
 >
@@ -41,7 +41,7 @@ PlanetaryMesh removes every third-party runtime dependency from the Rust core an
 - **Zero external Rust dependencies**: `32` acyclic workspace crates checked via [`verify_workspace_dag.py`](scripts/verify_workspace_dag.py), `15` marked `#![forbid(unsafe_code)]`, and enforced by [`verify_source_hygiene.py`](scripts/verify_source_hygiene.py).
 - **Post-quantum transport in Zig**: NIST PQC primitives (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA) plus 3-hop Sphinx onion framing in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml) and Zig primitives in [`crypto-zig/`](crypto-zig/), passing `31/31` crypto unit tests.
 - **MLIR fusion and WebGPU proving**: `pm-gir` under [`compiler/pm-gir-mlir/`](compiler/pm-gir-mlir/) targets 5-to-1 operator fusion, paired with `46` Naga-validated WGSL compute shaders and deterministic `FP61` arithmetic.
-- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package, keeping the optional cockpit at `48,163` B Brotli-11 (`0` B headless).
+- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package, keeping the optional cockpit at `46,302` B Brotli-11 (`0` B headless).
 
 <a id="visual-architecture"></a>
 
@@ -109,12 +109,12 @@ All payload sizes below are live-measured against current `HEAD` artifacts (`bro
 
 | Artifact | Raw Bytes | Brotli-11 | Ceiling | Share | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `pm_wasm_entry.wasm` (`wasm-release`) | `92,833` B | `29,689` B | `352,256` B | `8.43%` | Stripped, `67` fn exports + `env.memory` |
-| `pm_wasm_entry.wasm` (`release`) | `121,412` B | `34,985` B | `352,256` B | `9.93%` | Pure Rust, `67` fn exports |
-| `@planetarymesh/browser-shim` | `66,501` B | `12,090` B | `18,432` B | `65.59%` | `21` `.js` files, `0` `ui-cockpit` imports |
-| **Core Combined** (`wasm-release`) | `159,334` B | **`41,779` B** | `370,688` B | **`11.27%`** | Headless runtime floor |
-| **Core Combined** (`release`) | `187,913` B | **`47,075` B** | `370,688` B | **`12.70%`** | Pure Rust headless floor |
-| `@planetarymesh/ui-cockpit` | `192,426` B | `48,163` B | `49,152` B | `97.99%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
+| `pm_wasm_entry.wasm` (`wasm-release`) | `94,394` B | `30,247` B | `352,256` B | `8.59%` | Stripped, `67` fn exports + `env.memory` |
+| `pm_wasm_entry.wasm` (`release`) | `124,196` B | `35,640` B | `352,256` B | `10.12%` | Pure Rust, `67` fn exports |
+| `@planetarymesh/browser-shim` | `71,908` B | `12,786` B | `18,432` B | `69.37%` | `21` `.js` files, `0` `ui-cockpit` imports |
+| **Core Combined** (`wasm-release`) | `166,302` B | **`43,033` B** | `370,688` B | **`11.61%`** | Headless runtime floor |
+| **Core Combined** (`release`) | `196,104` B | **`48,426` B** | `370,688` B | **`13.06%`** | Pure Rust headless floor |
+| `@planetarymesh/ui-cockpit` | `170,129` B | `46,302` B | `49,152` B | `94.20%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
 | `SharedArrayBuffer` arena | `5,115,904` B | — | `5,115,904` B | `100.00%` | `1,249` pages x `4,096` B, `CL0..CL31` aligned |
 
 <p align="center">
@@ -143,18 +143,18 @@ bash scripts/serve_coop_coep_dev.sh
 Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArrayBuffer` and WebGPU (or software fallback).
 
 - **Cross-Origin Isolation**: [`serve_coop_coep_dev.sh`](scripts/serve_coop_coep_dev.sh) emits `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` headers required by `SharedArrayBuffer`.
-- **Pure-Rust vs. Zig-linked WASM**: Without Zig on `PATH`, the pure-Rust `release` build outputs `121,412` B raw (`34,985` B Brotli-11). The stripped `wasm-release` bundle built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) outputs `92,833` B raw (`29,689` B Brotli-11).
+- **Pure-Rust vs. Zig-linked WASM**: Without Zig on `PATH`, the pure-Rust `release` build outputs `124,196` B raw (`35,640` B Brotli-11). The stripped `wasm-release` bundle built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) outputs `94,394` B raw (`30,247` B Brotli-11).
 
 ### 30-Second Interactive Checklist
 
-1. Confirm the isolation indicator reads `crossOriginIsolated: true` and the SAB ring allocates exactly `5,115,904` bytes.
-2. Rotate and zoom the orbital globe view and switch into the hyperbolic Poincare cockpit pass to inspect live WGSL framing.
-3. Trigger a telemetry frame snapshot and verify FNV-1a torn-frame counters remain at `0` while `Plane 0 / 1 / 2` cycle cleanly.
-4. Check the Network tab: headless shim imports `0` modules from `@planetarymesh/ui-cockpit` until the cockpit UI is opened.
+1. Confirm the three live header LEDs report `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 67 fn` in Mint once cross-origin isolation and the compiled module initialize.
+2. Cycle the 5 interactive lenses (`1`–`5`), toggle `CEL` / `ASCII` / `SPLIT` viewport modes (`[A]`), and press `[T]` to switch between `Neo Paper`, `Neo Dark`, and `Gruvbox`.
+3. Press `[V]` to run the live WASM invariant check (`pm_abi_version=1`, `5,115,904` B SAB, `67` exports, FNV-1a torn-frame count `0`, Ajtai `|c| <= 1664`, and spec paths).
+4. Press `[F]` to inject a fault, confirm Q8.24 containment and forensic `FNV64=` export, and verify in the Network tab that headless `@planetarymesh/browser-shim` imports `0` UI modules.
 
 <p align="center">
-  <img src="assets/media/cockpit_live_demo.gif" alt="Live local PlanetaryMesh cockpit running at 127.0.0.1:4173" width="100%"><br />
-  <em>Live local cockpit served from <code>http://127.0.0.1:4173</code> with COOP/COEP isolation active.</em>
+  <img src="assets/media/cockpit_live_demo.gif" alt="Live local PlanetaryMesh soft-ink neo-brutalist cockpit running at 127.0.0.1:4173" width="100%"><br />
+  <em>Live soft-ink neo-brutalist cockpit at <code>http://127.0.0.1:4173</code>: Neo Paper lenses, <code>SPLIT</code> mode, Neo Dark switch, fault containment, and <code>[V]</code> live WASM verification.</em>
 </p>
 
 <p align="center">
@@ -203,11 +203,11 @@ bash scripts/run_full_audit.sh
 | **Quint** | `12 / 12` | State-machine invariants (`MoE`, `VRAM`, `LRC`) |
 | **Verus + Z3** | `21 / 21` | `441` verified items across core Rust modules |
 | **Kani + CBMC** | `23 / 23` | `17` crates, `98` harnesses, `0` `assume` |
-| **Clippy & Rust Tests** | `290 / 290` | Workspace unit and integration tests |
+| **Clippy & Rust Tests** | `316 / 316` | Workspace unit and integration tests |
 | **Chaos FMEA** | `46 / 46` | Deterministic fault-injection scenarios (`F01..F46`) |
 | **WGSL Shaders** | `46 / 46` | Naga validation with zero errors |
 | **Zig Crypto Tests** | `31 / 31` | FIPS 203/204/205, fields, and primitives |
-| **Playwright Matrix** | `4 / 4` | Headless Chromium isolation & cockpit gates |
+| **Playwright Matrix** | `4 / 4` | Chromium, Firefox, WebKit & Mobile TBDR gates |
 | **LLVM CT Taint** | Verified | Secret-independent control flow static audit |
 | **Aeneas Manifest** | Verified | `7` crates / `28` refinement-tracked files |
 | **Differential Oracle** | Verified | Cross-implementation Rust vs Zig checks |
@@ -488,6 +488,5 @@ sha256sum rust-toolchain.toml sim-chaos-fmea/browser-matrix/playwright.config.ts
 </p>
 
 <p align="center">
-  Authored by Anonymous Author (Independent Systems Contributor). Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.<br />
-  <sub>Media note: All cel-shaded studio animations in <code>assets/media/</code>, Neo-Brutalist diagrams in <code>assets/svg/</code>, and live local cockpit/CLI captures were generated specifically for PlanetaryMesh with zero third-party stock photography.</sub>
+  Authored by Anonymous Author (Independent Systems Contributor). Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.
 </p>

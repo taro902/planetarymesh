@@ -39,7 +39,10 @@ pub fn fold_two_eval_claims(
     if n == 0 || n != poly_in.len() || !n.is_power_of_two() {
         return None;
     }
-    if acc.point.len() != incoming.point.len() || (1usize << acc.point.len()) != n {
+    if acc.point.len() != incoming.point.len()
+        || 1usize.checked_shl(acc.point.len() as u32) != Some(n)
+        || acc.point.len() >= usize::BITS as usize
+    {
         return None;
     }
     if eval_mle(poly_acc, &acc.point)? != acc.claimed_value {
@@ -156,15 +159,16 @@ impl Bisection16State {
     }
 
     pub const fn is_localized(self) -> bool {
-        self.hi <= self.lo + 1
+        self.hi.saturating_sub(self.lo) <= 1
     }
 
     pub const fn boundaries(self) -> [u64; BISECTION_ARITY + 1] {
         let mut pts = [0u64; BISECTION_ARITY + 1];
-        let span = self.hi.saturating_sub(self.lo);
+        let span = self.hi.saturating_sub(self.lo) as u128;
         let mut idx = 0usize;
         while idx <= BISECTION_ARITY {
-            pts[idx] = self.lo + (span * (idx as u64)) / (BISECTION_ARITY as u64);
+            let off = ((span * (idx as u128)) / (BISECTION_ARITY as u128)) as u64;
+            pts[idx] = self.lo.saturating_add(off);
             idx += 1;
         }
         pts[BISECTION_ARITY] = self.hi;

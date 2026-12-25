@@ -86,9 +86,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let u2 = f32(rnd.z >> 8u) * 5.960464477539063e-8;
     let jitter = normalize(dir + vec3<f32>(u0 - 0.5, u1 - 0.5, u2 - 0.5) * 0.25);
     let slot = atomicAdd(&compacted_count, 1u);
-    compacted_rays[slot] = Ray(
-      vec4<f32>(orig + dir * 0.001, 0.0001),
-      vec4<f32>(jitter, ray.dir_tmax.w)
-    );
+    if (slot < arrayLength(&compacted_rays)) {
+      compacted_rays[slot] = Ray(
+        vec4<f32>(orig + dir * 0.001, 0.0001),
+        vec4<f32>(jitter, ray.dir_tmax.w)
+      );
+    }
   }
 }

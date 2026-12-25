@@ -21,7 +21,7 @@ const INVALID_BLOCK: u32 = 0xFFFFFFFFu;
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let row = gid.y;
   let col = gid.x;
-  if (row >= params.rows || col >= params.rhs_cols) {
+  if (row >= params.rows || col >= params.rhs_cols || params.block_size == 0u) {
     return;
   }
 

@@ -199,6 +199,9 @@ pub fn build_eq_table(beta: &[Fp61Ext2]) -> Vec<Fp61Ext2> {
 }
 
 pub fn mle_eval(values: &[Fp61Ext2], r: &[Fp61Ext2]) -> Result<Fp61Ext2, PcdError> {
+    if r.len() >= usize::BITS as usize {
+        return Err(PcdError::InvalidDimension);
+    }
     let expected_len = 1usize << r.len();
     if values.len() != expected_len {
         return Err(PcdError::InvalidDimension);

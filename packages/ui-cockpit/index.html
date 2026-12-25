@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="neo-paper">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PlanetaryMesh Instrument</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%231d2021' stroke='%23ebdbb2' stroke-width='2'%2F%3E%3Ccircle cx='12' cy='12' r='3.5' fill='%23fe8019'%2F%3E%3C%2Fsvg%3E">
+  <title>planetarymesh</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2' width='20' height='20' rx='4' fill='%23f5f1e8' stroke='%231a191f' stroke-width='2.2'%2F%3E%3Ccircle cx='12' cy='12' r='4.5' fill='%23e86a42' stroke='%231a191f' stroke-width='1.5'%2F%3E%3C%2Fsvg%3E">
   <link rel="stylesheet" href="/styles/cockpit.css">
 </head>
 <body>
@@ -17,45 +17,46 @@
 
     async function probeWasm() {
       const t0 = performance.now();
+      const miss = (note) => ({
+        loaded: false,
+        sharedMemory: false,
+        abiVersion: 0,
+        sabTotalBytes: 0,
+        exportFunctionCount: 0,
+        kvHandoffOk: false,
+        titForTatBps: 0,
+        dpfTargetEval: 0,
+        note,
+        probeUs: Math.round((performance.now() - t0) * 1000)
+      });
       try {
         const manResp = await fetch("/wasm/manifest.json", { cache: "no-store" });
-        if (!manResp.ok) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "No manifest", probeUs: Math.round((performance.now() - t0) * 1000) };
-        }
+        if (!manResp.ok) return miss("No manifest");
         const manifest = await manResp.json();
-        if (!manifest.available) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "WASM not built", probeUs: Math.round((performance.now() - t0) * 1000) };
-        }
-        if (cachedWasm === null) {
-          cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
-        }
-        if (cachedWasm === null) {
-          return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "Fetch failed", probeUs: Math.round((performance.now() - t0) * 1000) };
-        }
+        if (!manifest.available) return miss("WASM not built");
+        if (cachedWasm === null) cachedWasm = await instantiatePlanetaryWasm("/wasm/pm_wasm_entry.wasm");
+        if (cachedWasm === null) return miss("Fetch failed");
         const p0 = performance.now();
         const ex = cachedWasm.exports;
         const kvFn = ex["pm_disagg_kv_handoff_validate"];
         const tftFn = ex["pm_tit_for_tat_credit_step"];
         const dpfFn = ex["pm_mpc_fss_dpf_point_eval"];
-        const kvOk = typeof kvFn === "function" ? kvFn(4, 8, 8) === 1 : false;
-        const tftBps = typeof tftFn === "function" ? Number(tftFn(7n, 1000n, 400n, 2000n, 500n)) : 0;
-        const dpfVal = typeof dpfFn === "function" ? Number(dpfFn(3, 3, 16, 17, 29)) : 0;
         const report = {
           loaded: true,
           sharedMemory: cachedWasm.sharedMemory,
           abiVersion: cachedWasm.abiVersion,
           sabTotalBytes: cachedWasm.sabTotalBytes,
           exportFunctionCount: cachedWasm.exportFunctionCount,
-          kvHandoffOk: kvOk,
-          titForTatBps: tftBps,
-          dpfTargetEval: dpfVal,
+          kvHandoffOk: typeof kvFn === "function" ? kvFn(4, 8, 8) === 1 : false,
+          titForTatBps: typeof tftFn === "function" ? Number(tftFn(7n, 1000n, 400n, 2000n, 500n)) : 0,
+          dpfTargetEval: typeof dpfFn === "function" ? Number(dpfFn(3, 3, 16, 17, 29)) : 0,
           note: "Live C-ABI OK",
           probeUs: Math.max(1, Math.round((performance.now() - p0) * 1000))
         };
         globalThis.__PM_WASM_PROBE__ = report;
         return report;
       } catch (err) {
-        return { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: err instanceof Error ? err.message : "Error", probeUs: Math.round((performance.now() - t0) * 1000) };
+        return miss(err instanceof Error ? err.message : "Error");
       }
     }
 
@@ -70,17 +71,16 @@
       const wasmReport = await probeWasm();
       const mountEl = document.getElementById("pm-cockpit-mount");
       if (mountEl !== null) {
-        const app = await mountPlanetaryMeshCockpit({
+        globalThis.__PM_COCKPIT_APP__ = await mountPlanetaryMeshCockpit({
           container: mountEl,
           sab: sab.buffer,
           language: "en",
-          theme: "dark",
+          theme: "neo-paper",
           shaderBaseUrl: "/shaders",
           seedDemoTelemetry: true,
           wasmReport,
           onProbeWasm: probeWasm
         });
-        globalThis.__PM_COCKPIT_APP__ = app;
       }
     }
 

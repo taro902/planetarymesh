@@ -77,10 +77,16 @@ pub fn synthesize_zb_pipeline_schedule(
         }
     }
 
-    let total_target = stages * microbatches * 3;
+    let total_target = stages.checked_mul(microbatches)?.checked_mul(3)?;
     let mut completed = 0usize;
     let mut tick = 0u32;
-    let max_ticks = (microbatches as u32 + stages as u32 * 4) * (t_f + t_b + t_w) + 64;
+    let mb_u32 = u32::try_from(microbatches).ok()?;
+    let st_u32 = u32::try_from(stages).ok()?;
+    let sum_t = t_f.checked_add(t_b)?.checked_add(t_w)?;
+    let max_ticks = mb_u32
+        .checked_add(st_u32.checked_mul(4)?)?
+        .checked_mul(sum_t)?
+        .checked_add(64)?;
 
     while completed < total_target && tick <= max_ticks {
         for s in 0..stages {
@@ -126,7 +132,7 @@ pub fn synthesize_zb_pipeline_schedule(
             };
 
             if let Some((kind, mb, dur)) = chosen {
-                let end = tick + dur;
+                let end = tick.checked_add(dur)?;
                 stage_ops[s].push(ScheduledPipeOp {
                     stage: s,
                     microbatch: mb,
@@ -156,7 +162,7 @@ pub fn synthesize_zb_pipeline_schedule(
                 completed += 1;
             }
         }
-        tick += 1;
+        tick = tick.checked_add(1)?;
     }
 
     if completed != total_target {
@@ -173,7 +179,10 @@ pub fn synthesize_zb_pipeline_schedule(
             peak_all = peak_mem[s];
         }
     }
-    let useful = (microbatches as u32) * (t_f + t_b + t_w);
+    if makespan == 0 {
+        return None;
+    }
+    let useful = mb_u32.checked_mul(sum_t)?;
     let bubble_ticks = makespan.saturating_sub(useful);
     let bubble_bps = ((bubble_ticks as u64 * 10_000) / (makespan as u64)) as u32;
 
@@ -192,30 +201,42 @@ pub fn synthesize_zb_pipeline_schedule(
 pub fn verify_zb_dependencies(sched: &ZbScheduleResult) -> bool {
     let p = sched.stages;
     let m = sched.microbatches;
-    let mut f_start = vec![vec![0u32; m]; p];
-    let mut f_end = vec![vec![0u32; m]; p];
-    let mut b_start = vec![vec![0u32; m]; p];
-    let mut b_end = vec![vec![0u32; m]; p];
-    let mut w_start = vec![vec![0u32; m]; p];
+    if p == 0 || m == 0 || sched.stage_ops.len() != p {
+        return false;
+    }
+    let mut f_start = vec![vec![None::<u32>; m]; p];
+    let mut f_end = vec![vec![None::<u32>; m]; p];
+    let mut b_start = vec![vec![None::<u32>; m]; p];
+    let mut b_end = vec![vec![None::<u32>; m]; p];
+    let mut w_start = vec![vec![None::<u32>; m]; p];
 
     for s in 0..p {
         let mut prev_end = 0u32;
         for op in sched.stage_ops[s].iter() {
-            if op.start_tick < prev_end || op.end_tick <= op.start_tick {
+            if op.stage != s || op.microbatch >= m || op.start_tick < prev_end || op.end_tick <= op.start_tick {
                 return false;
             }
             prev_end = op.end_tick;
             match op.kind {
                 PipelineOpKind::Forward => {
-                    f_start[s][op.microbatch] = op.start_tick;
-                    f_end[s][op.microbatch] = op.end_tick;
+                    if f_start[s][op.microbatch].is_some() {
+                        return false;
+                    }
+                    f_start[s][op.microbatch] = Some(op.start_tick);
+                    f_end[s][op.microbatch] = Some(op.end_tick);
                 }
                 PipelineOpKind::BackwardInput => {
-                    b_start[s][op.microbatch] = op.start_tick;
-                    b_end[s][op.microbatch] = op.end_tick;
+                    if b_start[s][op.microbatch].is_some() {
+                        return false;
+                    }
+                    b_start[s][op.microbatch] = Some(op.start_tick);
+                    b_end[s][op.microbatch] = Some(op.end_tick);
                 }
                 PipelineOpKind::BackwardWeight => {
-                    w_start[s][op.microbatch] = op.start_tick;
+                    if w_start[s][op.microbatch].is_some() {
+                        return false;
+                    }
+                    w_start[s][op.microbatch] = Some(op.start_tick);
                 }
             }
         }
@@ -223,15 +244,23 @@ pub fn verify_zb_dependencies(sched: &ZbScheduleResult) -> bool {
 
     for s in 0..p {
         for mb in 0..m {
+            let (Some(fe), Some(bs), Some(be), Some(ws)) = (
+                f_end[s][mb],
+                b_start[s][mb],
+                b_end[s][mb],
+                w_start[s][mb],
+            ) else {
+                return false;
+            };
             if s + 1 < p {
-                if f_end[s][mb] > f_start[s + 1][mb] {
+                let (Some(next_fs), Some(next_be)) = (f_start[s + 1][mb], b_end[s + 1][mb]) else {
                     return false;
-                }
-                if b_end[s + 1][mb] > b_start[s][mb] {
+                };
+                if fe > next_fs || next_be > bs {
                     return false;
                 }
             }
-            if f_end[s][mb] > b_start[s][mb] || b_end[s][mb] > w_start[s][mb] {
+            if fe > bs || be > ws {
                 return false;
             }
         }
@@ -258,5 +287,17 @@ mod tests {
         assert!(h1.peak_inflight_activations <= 16);
         assert!(h1.bubble_bps < 1900);
         assert!(h2.bubble_bps < h1.bubble_bps);
+        assert!(synthesize_zb_pipeline_schedule(1, 1, u32::MAX, 1, 1, ZbMode::ZbH1MemoryMatched).is_none());
+        let empty = ZbScheduleResult {
+            stages: 2,
+            microbatches: 2,
+            mode: ZbMode::ZbH1MemoryMatched,
+            makespan_ticks: 0,
+            useful_ticks_per_stage: 0,
+            bubble_bps: 0,
+            peak_inflight_activations: 0,
+            stage_ops: vec![vec![], vec![]],
+        };
+        assert!(!verify_zb_dependencies(&empty));
     }
 }

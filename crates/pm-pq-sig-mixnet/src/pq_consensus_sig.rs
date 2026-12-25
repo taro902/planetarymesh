@@ -55,6 +55,9 @@ impl ConsensusSignatureSuite {
 }
 
 pub fn mod_pow_u64(base: u64, mut exp: u64, modulus: u64) -> u64 {
+    if modulus <= 1 {
+        return 0;
+    }
     let mut acc: u128 = 1;
     let m = u128::from(modulus);
     let mut b = u128::from(base % modulus);
@@ -121,7 +124,7 @@ impl ConsensusVoteQuorum {
         if total_validators == 0 {
             return Err(PqSigMixnetError::InvalidQuorumThreshold);
         }
-        let threshold = (total_validators * 2) / 3 + 1;
+        let threshold = (total_validators / 3) * 2 + ((total_validators % 3) * 2) / 3 + 1;
         Ok(Self {
             epoch_id,
             total_validators,
@@ -310,6 +313,18 @@ mod tests {
             quorum.record_verified_vote(3, ConsensusSignatureSuite::MlDsa65FastDag, &mldsa_sig),
             Err(PqSigMixnetError::DuplicateValidatorVote)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn verify_mod_pow_and_quorum_boundary_guards() -> Result<(), PqSigMixnetError> {
+        assert_eq!(mod_pow_u64(5, 3, 0), 0);
+        assert_eq!(mod_pow_u64(5, 0, 1), 0);
+        assert_eq!(ConsensusVoteQuorum::try_new(1, 1)?.threshold, 1);
+        assert_eq!(ConsensusVoteQuorum::try_new(1, 2)?.threshold, 2);
+        assert_eq!(ConsensusVoteQuorum::try_new(1, 3)?.threshold, 3);
+        let max_q = ConsensusVoteQuorum::try_new(1, usize::MAX)?;
+        assert_eq!(max_q.threshold, (usize::MAX / 3) * 2 + 1);
         Ok(())
     }
 }

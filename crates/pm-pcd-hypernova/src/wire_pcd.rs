@@ -557,4 +557,29 @@ mod tests {
         let raw = full_pcd.to_bytes()?;
         ensure(raw.len() <= MAX_PROOF_BYTES_N256)
     }
+
+    #[test]
+    fn test_pcd_boundary_guards() -> Result<(), PcdError> {
+        let r_too_long = vec![Fp61Ext2::ONE; usize::BITS as usize];
+        ensure(
+            crate::ccs_instance::mle_eval(&[Fp61Ext2::ZERO], &r_too_long)
+                == Err(PcdError::InvalidDimension),
+        )?;
+        let mut cursor = usize::MAX;
+        ensure(
+            crate::dedup_merkle::DedupMerkleMultiProof::decode_from(&[0u8; 4], &mut cursor)
+                == Err(PcdError::InvalidProofEncoding),
+        )?;
+        let bad_whir = WhirRateShrinkProof {
+            nu: NU_COMPAT,
+            pow_bits: 0,
+            roots: vec![[0u8; 32], [1u8; 32]],
+            pow_nonces: vec![0u64],
+            round0_cosets: Vec::new(),
+            compressed_rounds: vec![Vec::new()],
+            merkle_proofs: Vec::new(),
+            final_poly: [Fp61Ext2::ZERO; crate::WHIR_FINAL_POLY_COEFFS],
+        };
+        ensure(bad_whir.to_bytes() == Err(PcdError::InvalidProofEncoding))
+    }
 }

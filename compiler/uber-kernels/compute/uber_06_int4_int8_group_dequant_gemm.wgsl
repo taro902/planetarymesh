@@ -44,7 +44,7 @@ fn dequant_weight(col: u32, k_idx: u32) -> f32 {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let row = gid.y;
   let col = gid.x;
-  if (row >= params.m || col >= params.n) {
+  if (row >= params.m || col >= params.n || params.group_size == 0u) {
     return;
   }
   var acc: f32 = 0.0;

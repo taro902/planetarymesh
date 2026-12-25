@@ -220,6 +220,9 @@ impl Fp61Ext2 {
 }
 
 pub fn ntt_radix2(coeffs: &[Fp61Ext2], domain_size: usize, omega: Fp61Ext2) -> Vec<Fp61Ext2> {
+    if domain_size == 0 || !domain_size.is_power_of_two() {
+        return Vec::new();
+    }
     let mut a = vec![Fp61Ext2::ZERO; domain_size];
     let copy_len = coeffs.len().min(domain_size);
     a[..copy_len].copy_from_slice(&coeffs[..copy_len]);

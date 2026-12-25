@@ -2,7 +2,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use pm_abi::{
     SPSC_RING_CAPACITY, SabControlPage, SpscEventRecord, SpscRingError, spsc_advance_seq,
-    spsc_is_empty, spsc_is_full, spsc_slot_index,
+    spsc_is_empty, spsc_is_full, spsc_occupancy, spsc_slot_index,
 };
 
 pub struct SpscShadowProducer<'a> {
@@ -110,6 +110,7 @@ impl<'a> SpscShadowConsumer<'a> {
                 return Err(SpscRingError::RingEmpty);
             }
         }
+        let _ = spsc_occupancy(self.shadow_head, self.local_tail)?;
 
         let slot = spsc_slot_index(self.local_tail);
         let rec = ring_slots[slot];
@@ -179,5 +180,23 @@ mod tests {
             assert_eq!(rec.payload_b, seq ^ 0xFF);
         }
         assert_eq!(cons.try_pop(&storage), Err(SpscRingError::RingEmpty));
+    }
+
+    #[test]
+    fn spsc_consumer_rejects_corrupted_indices() {
+        let ctrl = SabControlPage::new_initialized();
+        let storage = [SpscEventRecord::zeroed(); SPSC_RING_CAPACITY];
+        let corrupt_head = (SPSC_RING_CAPACITY as u32) + 1;
+        ctrl.spsc_producer
+            .spsc_write_head
+            .store(corrupt_head, Ordering::Release);
+        let mut cons = SpscShadowConsumer::from_control_page(&ctrl);
+        assert_eq!(
+            cons.try_pop(&storage),
+            Err(SpscRingError::CorruptedIndices {
+                write_head: corrupt_head,
+                read_tail: 0,
+            })
+        );
     }
 }

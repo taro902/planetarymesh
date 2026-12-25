@@ -48,16 +48,16 @@ fn add_f32_to_3bin(acc: vec3<i32>, x: f32, anchor_exp: i32) -> vec3<i32> {
     b0 = b0 + (m << ls);
   } else if (shift >= 24i) {
     let ls = u32(shift - 24i);
-    let hi = m >> (24u - ls);
-    let lo = (m << ls) & BIN_MASK;
-    b0 = b0 + hi;
-    b1 = b1 + select(lo, -((-m << ls) & BIN_MASK), neg);
+    let hi = mag >> (24u - ls);
+    let lo = (mag << ls) & BIN_MASK;
+    b0 = b0 + select(hi, -hi, neg);
+    b1 = b1 + select(lo, -lo, neg);
   } else if (shift >= 0i) {
     let ls = u32(shift);
-    let hi = m >> (24u - ls);
-    let lo = (m << ls) & BIN_MASK;
-    b1 = b1 + hi;
-    b2 = b2 + select(lo, -((-m << ls) & BIN_MASK), neg);
+    let hi = mag >> (24u - ls);
+    let lo = (mag << ls) & BIN_MASK;
+    b1 = b1 + select(hi, -hi, neg);
+    b2 = b2 + select(lo, -lo, neg);
   } else if (shift > -24i) {
     let rs = u32(-shift);
     b2 = b2 + select(mag >> rs, -(mag >> rs), neg);

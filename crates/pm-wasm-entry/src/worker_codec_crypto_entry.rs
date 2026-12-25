@@ -6,7 +6,7 @@ use pm_numerics::{PRIME_COUNT, reconstruct_signed};
 use pm_opfs_dag::{BLAKE3_DIGEST_BYTES, blake3_hash_leaf_chunk};
 use pm_verify_adversarial::{DefconCircuitBreaker, DefconLevel, PeerReputation};
 
-use crate::SpinLock;
+use crate::{SpinLock, check_ptr_range};
 
 #[cfg(pm_crypto_linked)]
 unsafe extern "C" {
@@ -47,7 +47,7 @@ static CODEC_RT: SpinLock<CodecCryptoWorkerRuntime> =
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pm_crypto_garner_reconstruct_i64(residues_ptr: *const u8) -> i64 {
-    if residues_ptr.is_null() {
+    if !check_ptr_range(residues_ptr.addr(), PRIME_COUNT) {
         return 0;
     }
     let slice = unsafe { core::slice::from_raw_parts(residues_ptr, PRIME_COUNT) };
@@ -69,7 +69,7 @@ pub unsafe extern "C" fn pm_crypto_garner_reconstruct_i64(residues_ptr: *const u
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pm_crypto_garner_project_m61(residues_ptr: *const u8) -> u64 {
-    if residues_ptr.is_null() {
+    if !check_ptr_range(residues_ptr.addr(), PRIME_COUNT) {
         return 0;
     }
     let slice = unsafe { core::slice::from_raw_parts(residues_ptr, PRIME_COUNT) };
@@ -96,7 +96,9 @@ pub unsafe extern "C" fn pm_crypto_verify_rlnc_hm_mac(
     generation_id: u16,
     body1120_ptr: *const u8,
 ) -> u32 {
-    if key32_ptr.is_null() || body1120_ptr.is_null() {
+    if !check_ptr_range(key32_ptr.addr(), HM_MAC_KEY_LEN)
+        || !check_ptr_range(body1120_ptr.addr(), WIRE_MAX_PAYLOAD_BYTES)
+    {
         return 0;
     }
     let key_slice = unsafe { core::slice::from_raw_parts(key32_ptr, HM_MAC_KEY_LEN) };
@@ -132,13 +134,22 @@ pub unsafe extern "C" fn pm_crypto_blake3_leaf_280kib(
     data_len: usize,
     out_digest32_ptr: *mut u8,
 ) -> u32 {
-    if data_ptr.is_null() || out_digest32_ptr.is_null() {
+    if !check_ptr_range(data_ptr.addr(), data_len)
+        || !check_ptr_range(out_digest32_ptr.addr(), BLAKE3_DIGEST_BYTES)
+    {
         return 0;
     }
-    let data = unsafe { core::slice::from_raw_parts(data_ptr, data_len) };
-    let digest = blake3_hash_leaf_chunk(chunk_index, data);
-    let out = unsafe { core::slice::from_raw_parts_mut(out_digest32_ptr, BLAKE3_DIGEST_BYTES) };
-    out.copy_from_slice(&digest);
+    let digest = {
+        let data = unsafe { core::slice::from_raw_parts(data_ptr, data_len) };
+        blake3_hash_leaf_chunk(chunk_index, data)
+    };
+    let mut i = 0usize;
+    while i < BLAKE3_DIGEST_BYTES {
+        unsafe {
+            out_digest32_ptr.add(i).write(digest[i]);
+        }
+        i += 1;
+    }
     1
 }
 
@@ -165,5 +176,20 @@ mod tests {
         }
         let _ = rt.record_audit(true);
         assert_eq!(rt.record_audit(true), DefconLevel::Defcon2CircuitTripped);
+    }
+
+    #[test]
+    fn codec_crypto_rejects_overflowing_blake3_len_and_allows_overlap() {
+        let mut buf = [0xABu8; 64];
+        assert_eq!(
+            unsafe { pm_crypto_blake3_leaf_280kib(0, buf.as_ptr(), usize::MAX, buf.as_mut_ptr()) },
+            0
+        );
+        let expected = blake3_hash_leaf_chunk(7, &buf);
+        assert_eq!(
+            unsafe { pm_crypto_blake3_leaf_280kib(7, buf.as_ptr(), buf.len(), buf.as_mut_ptr()) },
+            1
+        );
+        assert_eq!(&buf[..BLAKE3_DIGEST_BYTES], &expected);
     }
 }

@@ -58,6 +58,9 @@ export class OpfsSyncHandleBridge {
   }
 
   public readPage4KiB(pageIndex: number, dst: Uint8Array): number {
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) {
+      throw new RangeError(`Invalid OPFS pageIndex: ${pageIndex}`);
+    }
     if (dst.byteLength !== OPFS_PAGE_BYTES) {
       throw new RangeError(`Expected exact 4096-byte page buffer, got ${dst.byteLength}`);
     }
@@ -68,6 +71,9 @@ export class OpfsSyncHandleBridge {
   }
 
   public writePage4KiB(pageIndex: number, src: Uint8Array): number {
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) {
+      throw new RangeError(`Invalid OPFS pageIndex: ${pageIndex}`);
+    }
     if (src.byteLength !== OPFS_PAGE_BYTES) {
       throw new RangeError(`Expected exact 4096-byte page buffer, got ${src.byteLength}`);
     }
@@ -78,6 +84,9 @@ export class OpfsSyncHandleBridge {
   }
 
   public writeLeaf280KiB(leafIndex: number, leafBytes: Uint8Array, firstDataPage = 2): void {
+    if (!Number.isSafeInteger(leafIndex) || leafIndex < 0 || !Number.isSafeInteger(firstDataPage) || firstDataPage < 0) {
+      throw new RangeError(`Invalid OPFS leaf offset: leaf=${leafIndex} first=${firstDataPage}`);
+    }
     if (leafBytes.byteLength !== OPFS_LEAF_BYTES) {
       throw new RangeError(`Expected exact 286720-byte leaf, got ${leafBytes.byteLength}`);
     }
@@ -91,6 +100,9 @@ export class OpfsSyncHandleBridge {
   }
 
   public readLeaf280KiB(leafIndex: number, dst: Uint8Array, firstDataPage = 2): void {
+    if (!Number.isSafeInteger(leafIndex) || leafIndex < 0 || !Number.isSafeInteger(firstDataPage) || firstDataPage < 0) {
+      throw new RangeError(`Invalid OPFS leaf offset: leaf=${leafIndex} first=${firstDataPage}`);
+    }
     if (dst.byteLength !== OPFS_LEAF_BYTES) {
       throw new RangeError(`Expected exact 286720-byte leaf buffer, got ${dst.byteLength}`);
     }

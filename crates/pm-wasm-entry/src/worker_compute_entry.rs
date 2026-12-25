@@ -11,7 +11,7 @@ use pm_tlsf_vram::{
     PROGRESSIVE_SLAB_BYTES, Staggered8GroupCow, WatermarkController, WatermarkTier,
 };
 
-use crate::SpinLock;
+use crate::{SpinLock, check_ptr_range};
 
 pub struct ComputeWorkerRuntime {
     pub profile: HardwareProfileSummary,
@@ -176,12 +176,20 @@ pub unsafe extern "C" fn pm_compute_verify_golden_64vec(
     observed_ptr: *const u32,
     word_count: usize,
 ) -> u32 {
-    if observed_ptr.is_null() || word_count != GOLDEN_OUTPUT_WORDS {
+    if word_count != GOLDEN_OUTPUT_WORDS
+        || !check_ptr_range(
+            observed_ptr.addr(),
+            GOLDEN_OUTPUT_WORDS * core::mem::size_of::<u32>(),
+        )
+    {
         return 0;
     }
-    let slice = unsafe { core::slice::from_raw_parts(observed_ptr, GOLDEN_OUTPUT_WORDS) };
     let mut arr = [0u32; GOLDEN_OUTPUT_WORDS];
-    arr.copy_from_slice(slice);
+    let mut i = 0usize;
+    while i < GOLDEN_OUTPUT_WORDS {
+        arr[i] = unsafe { observed_ptr.add(i).read_unaligned() };
+        i += 1;
+    }
     let res = verify_golden_words(&arr);
     let mut rt = COMPUTE_RT.lock();
     rt.profile.determinism_grade = res.grade;
@@ -204,5 +212,13 @@ mod tests {
 
         let ozaki_packed = rt.select_gemm_packed(1_024, 1_024, 4_096, 512.0, true);
         assert_eq!(ozaki_packed & 0xFF, UberKernelId::Uber03MinamiOzakiExtract as u32);
+    }
+
+    #[test]
+    fn compute_entry_reads_unaligned_golden_vector() {
+        let buf = [0u8; GOLDEN_OUTPUT_WORDS * 4 + 4];
+        let ptr = unsafe { buf.as_ptr().add(1).cast::<u32>() };
+        let _ = unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS) };
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS - 1) }, 0);
     }
 }

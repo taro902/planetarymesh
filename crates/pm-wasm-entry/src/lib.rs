@@ -44,14 +44,19 @@ mod wasm_alloc {
             let size = layout.size();
             let mut cur = NEXT.load(Ordering::Relaxed);
             loop {
-                let aligned = (cur + align - 1) & !(align - 1);
-                let end = match aligned.checked_add(size) {
+                let aligned_raw = match cur.checked_add(align - 1) {
+                    Some(v) => v & !(align - 1),
+                    None => return core::ptr::null_mut(),
+                };
+                let end = match aligned_raw.checked_add(size) {
                     Some(v) if v <= HEAP_BYTES => v,
                     _ => return core::ptr::null_mut(),
                 };
                 match NEXT.compare_exchange_weak(cur, end, Ordering::AcqRel, Ordering::Relaxed) {
                     Ok(_) => {
-                        return unsafe { (core::ptr::addr_of_mut!(HEAP.0) as *mut u8).add(aligned) };
+                        return unsafe {
+                            (core::ptr::addr_of_mut!(HEAP.0) as *mut u8).add(aligned_raw)
+                        };
                     }
                     Err(v) => cur = v,
                 }
@@ -115,6 +120,11 @@ impl<T> Drop for SpinGuard<'_, T> {
     fn drop(&mut self) {
         self.lock.locked.store(false, Ordering::Release);
     }
+}
+
+#[inline]
+pub(crate) const fn check_ptr_range(addr: usize, len: usize) -> bool {
+    addr != 0 && len <= (isize::MAX as usize) && addr.checked_add(len).is_some()
 }
 
 #[unsafe(no_mangle)]

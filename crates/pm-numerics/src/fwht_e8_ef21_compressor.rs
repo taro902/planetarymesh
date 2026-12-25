@@ -95,13 +95,13 @@ pub fn randomized_fwht_inverse(buf: &mut [i64], seed: u64) -> bool {
 }
 
 #[inline]
-const fn round_nearest_int_q824(x: i64) -> i64 {
-    (x + Q824_HALF) >> 24
+const fn round_nearest_int_q824(x: i64) -> i128 {
+    ((x as i128) + (Q824_HALF as i128)) >> 24
 }
 
 pub const fn nearest_d8_q824(v: [i64; E8_DIM]) -> [i64; E8_DIM] {
-    let mut rounded = [0i64; E8_DIM];
-    let mut sum = 0i64;
+    let mut rounded = [0i128; E8_DIM];
+    let mut sum = 0i128;
     let mut i = 0usize;
     while i < E8_DIM {
         let r = round_nearest_int_q824(v[i]);
@@ -111,18 +111,18 @@ pub const fn nearest_d8_q824(v: [i64; E8_DIM]) -> [i64; E8_DIM] {
     }
     if (sum & 1) != 0 {
         let mut worst_idx = 0usize;
-        let mut worst_err = -1i64;
+        let mut worst_err = -1i128;
         let mut j = 0usize;
         while j < E8_DIM {
             let center = rounded[j] << 24;
-            let err = (v[j] - center).abs();
+            let err = ((v[j] as i128) - center).abs();
             if err > worst_err {
                 worst_err = err;
                 worst_idx = j;
             }
             j += 1;
         }
-        if v[worst_idx] >= (rounded[worst_idx] << 24) {
+        if (v[worst_idx] as i128) >= (rounded[worst_idx] << 24) {
             rounded[worst_idx] += 1;
         } else {
             rounded[worst_idx] -= 1;
@@ -131,7 +131,14 @@ pub const fn nearest_d8_q824(v: [i64; E8_DIM]) -> [i64; E8_DIM] {
     let mut out = [0i64; E8_DIM];
     let mut k = 0usize;
     while k < E8_DIM {
-        out[k] = rounded[k] << 24;
+        let shifted = rounded[k] << 24;
+        out[k] = if shifted > (i64::MAX as i128) {
+            i64::MAX
+        } else if shifted < (i64::MIN as i128) {
+            i64::MIN
+        } else {
+            shifted as i64
+        };
         k += 1;
     }
     out
@@ -142,24 +149,24 @@ pub const fn nearest_e8_q824(v: [i64; E8_DIM]) -> [i64; E8_DIM] {
     let mut shifted = [0i64; E8_DIM];
     let mut i = 0usize;
     while i < E8_DIM {
-        shifted[i] = v[i] - Q824_HALF;
+        shifted[i] = v[i].saturating_sub(Q824_HALF);
         i += 1;
     }
     let c1_base = nearest_d8_q824(shifted);
     let mut c1 = [0i64; E8_DIM];
     let mut j = 0usize;
     while j < E8_DIM {
-        c1[j] = c1_base[j] + Q824_HALF;
+        c1[j] = c1_base[j].saturating_add(Q824_HALF);
         j += 1;
     }
     let mut d0 = 0u128;
     let mut d1 = 0u128;
     let mut k = 0usize;
     while k < E8_DIM {
-        let e0 = (v[k] - c0[k]).unsigned_abs() as u128;
-        let e1 = (v[k] - c1[k]).unsigned_abs() as u128;
-        d0 += e0 * e0;
-        d1 += e1 * e1;
+        let e0 = ((v[k] as i128) - (c0[k] as i128)).unsigned_abs();
+        let e1 = ((v[k] as i128) - (c1[k] as i128)).unsigned_abs();
+        d0 = d0.saturating_add(e0.saturating_mul(e0));
+        d1 = d1.saturating_add(e1.saturating_mul(e1));
         k += 1;
     }
     if d0 <= d1 { c0 } else { c1 }
@@ -260,19 +267,25 @@ pub fn compress_subspace_fwht_e8(
 }
 
 pub fn decompress_subspace_fwht_e8(block: &CompressedE8Block, full_dim: usize) -> Option<Vec<i64>> {
-    if full_dim < E8_DIM || !full_dim.is_power_of_two() || block.subspace_divisor == 0 {
+    if full_dim < E8_DIM
+        || !full_dim.is_power_of_two()
+        || block.subspace_divisor == 0
+        || !block.subspace_divisor.is_power_of_two()
+    {
         return None;
     }
     let keep = full_dim / block.subspace_divisor;
-    if block.half_coords.len() * E8_DIM != keep {
+    if block.half_coords.len().checked_mul(E8_DIM) != Some(keep) {
         return None;
     }
     let log2_n = full_dim.trailing_zeros();
+    let shift = log2_n / 2;
     let mut buf = vec![0i64; full_dim];
     for (g, grp) in block.half_coords.iter().enumerate() {
         for i in 0..E8_DIM {
             let q_val = ((grp[i] as i128) * (block.scale_q824 as i128)) >> 1;
-            buf[g * E8_DIM + i] = (q_val as i64) << (log2_n / 2);
+            let q_i64 = i64::try_from(q_val).ok()?;
+            buf[g * E8_DIM + i] = q_i64.checked_mul(1i64.checked_shl(shift)?)?;
         }
     }
     if !randomized_fwht_inverse(&mut buf, block.seed) {

@@ -144,8 +144,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let unum: u32 = abs_i32_to_u32(num_i32);
         let uden: u32 = u32(den_i32);
         let q_hi: u32 = (unum / uden) << 24u;
-        let rem: u32 = unum % uden;
-        let q_lo: u32 = (rem << 8u) / ((uden + 65535u) >> 16u);
+        var r_cur: u32 = unum % uden;
+        var q_lo: u32 = 0u;
+        for (var b: u32 = 0u; b < 24u; b = b + 1u) {
+            let carry: u32 = r_cur >> 31u;
+            r_cur = r_cur << 1u;
+            q_lo = q_lo << 1u;
+            if (carry != 0u || r_cur >= uden) {
+                r_cur = r_cur - uden;
+                q_lo = q_lo | 1u;
+            }
+        }
         let mag: u32 = q_hi + q_lo;
         out_buf[d_out] = bitcast<i32>(select(mag, 0u - mag, neg_n));
     } else {

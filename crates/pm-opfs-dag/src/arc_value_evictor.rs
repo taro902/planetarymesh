@@ -265,7 +265,11 @@ impl ArcValueEvictor {
                         byte_len.saturating_mul(b2 / b1)
                     };
                     self.target_t1_bytes = self.target_t1_bytes.saturating_add(step).min(self.budget_bytes);
-                    while self.resident_t1_bytes + self.resident_t2_bytes + byte_len > self.budget_bytes {
+                    while (self.resident_t1_bytes as u128)
+                        + (self.resident_t2_bytes as u128)
+                        + (byte_len as u128)
+                        > (self.budget_bytes as u128)
+                    {
                         let _ = self.evict_one(false)?;
                     }
                     self.entries[idx] = ArcCacheEntry {
@@ -277,7 +281,7 @@ impl ArcValueEvictor {
                         pinned,
                         list: ArcListKind::T2Frequent,
                     };
-                    self.resident_t2_bytes += byte_len;
+                    self.resident_t2_bytes = self.resident_t2_bytes.saturating_add(byte_len);
                     return Ok(false);
                 }
                 ArcListKind::B2GhostFrequent => {
@@ -290,7 +294,11 @@ impl ArcValueEvictor {
                         byte_len.saturating_mul(b1 / b2)
                     };
                     self.target_t1_bytes = self.target_t1_bytes.saturating_sub(step);
-                    while self.resident_t1_bytes + self.resident_t2_bytes + byte_len > self.budget_bytes {
+                    while (self.resident_t1_bytes as u128)
+                        + (self.resident_t2_bytes as u128)
+                        + (byte_len as u128)
+                        > (self.budget_bytes as u128)
+                    {
                         let _ = self.evict_one(true)?;
                     }
                     self.entries[idx] = ArcCacheEntry {
@@ -302,7 +310,7 @@ impl ArcValueEvictor {
                         pinned,
                         list: ArcListKind::T2Frequent,
                     };
-                    self.resident_t2_bytes += byte_len;
+                    self.resident_t2_bytes = self.resident_t2_bytes.saturating_add(byte_len);
                     return Ok(false);
                 }
                 ArcListKind::Empty => {}
@@ -310,7 +318,11 @@ impl ArcValueEvictor {
         }
 
         self.misses += 1;
-        while self.resident_t1_bytes + self.resident_t2_bytes + byte_len > self.budget_bytes {
+        while (self.resident_t1_bytes as u128)
+            + (self.resident_t2_bytes as u128)
+            + (byte_len as u128)
+            > (self.budget_bytes as u128)
+        {
             let _ = self.evict_one(false)?;
         }
         let Some(slot) = self.find_free_or_oldest_ghost() else {
@@ -325,7 +337,7 @@ impl ArcValueEvictor {
             pinned,
             list: ArcListKind::T1Recent,
         };
-        self.resident_t1_bytes += byte_len;
+        self.resident_t1_bytes = self.resident_t1_bytes.saturating_add(byte_len);
         Ok(false)
     }
 }

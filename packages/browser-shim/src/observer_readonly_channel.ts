@@ -87,8 +87,10 @@ export class ObserverReadonlyChannel {
 
   public close(): void {
     if (this.channel !== null) {
+      this.channel.onmessage = null;
       this.channel.close();
     }
+    this.snapshotListeners.length = 0;
   }
 
   private handleMessage(raw: unknown): void {
@@ -96,14 +98,15 @@ export class ObserverReadonlyChannel {
       return;
     }
     const msg = raw as Partial<ChannelEnvelope>;
-    if (typeof msg.tabId !== "string" || typeof msg.timestampMs !== "number") {
+    if (typeof msg.tabId !== "string" || typeof msg.timestampMs !== "number" || !Number.isFinite(msg.timestampMs)) {
       return;
     }
-    this.peersSeenMs.set(msg.tabId, msg.timestampMs);
-    this.pruneStaleTabs(Date.now());
+    const now = Date.now();
+    this.peersSeenMs.set(msg.tabId, Math.min(now, msg.timestampMs));
+    this.pruneStaleTabs(now);
     if (msg.kind === "telemetry_snapshot" && msg.payload !== undefined) {
       this.latestSnapshot = msg.payload;
-      for (const fn of this.snapshotListeners) {
+      for (const fn of [...this.snapshotListeners]) {
         fn(msg.payload);
       }
     }

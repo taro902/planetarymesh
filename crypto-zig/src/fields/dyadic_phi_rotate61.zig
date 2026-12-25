@@ -74,7 +74,8 @@ pub fn liftSignedI64Pow2(signed_val: i64, exp2: i32) u64 {
 pub fn liftSignedI128Pow2(signed_val: i128, exp2: i32) u64 {
     const raw: u128 = @bitCast(signed_val);
     const is_neg: u64 = @intCast(raw >> 127);
-    const abs_mag: u128 = if (is_neg == 1) 0 -% raw else raw;
+    const mask: u128 = 0 -% @as(u128, is_neg);
+    const abs_mag: u128 = ((0 -% raw) & mask) | (raw & ~mask);
     const reduced = m61.reduceU128(abs_mag);
     const scaled = mulPow2(reduced, exp2);
     return ct.ctSelectU64(is_neg, m61.neg(scaled), scaled);

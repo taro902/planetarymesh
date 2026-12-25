@@ -59,13 +59,18 @@ impl CommitteeEpochState {
         scored.sort_by_key(|a| a.0);
 
         let mut cohort_counts = [0usize; 32];
+        let mut seen_nodes: Vec<[u8; 32]> = Vec::with_capacity(target_size);
         let mut members = Vec::with_capacity(target_size);
         for (_, m) in scored.into_iter() {
-            let c_idx = (m.cohort_id as usize) & 31;
+            if m.cohort_id >= 32 || seen_nodes.contains(&m.node_id) {
+                continue;
+            }
+            let c_idx = m.cohort_id as usize;
             if cohort_counts[c_idx] >= cap {
                 continue;
             }
             cohort_counts[c_idx] += 1;
+            seen_nodes.push(m.node_id);
             members.push(m);
             if members.len() == target_size {
                 break;
@@ -87,6 +92,9 @@ impl CommitteeEpochState {
             return false;
         }
         let n = self.members.len();
+        if !(4..=MAX_COMMITTEE_SIZE).contains(&n) {
+            return false;
+        }
         let quorum = quorum_threshold(n);
         if bitmap_popcount(&cert.signer_bitmap) < quorum {
             return false;

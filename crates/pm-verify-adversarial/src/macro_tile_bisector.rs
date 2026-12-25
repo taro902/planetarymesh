@@ -14,13 +14,26 @@ pub struct MacroTileGrid {
 
 impl MacroTileGrid {
     #[must_use]
+    pub const fn checked_total_tiles(&self) -> Option<u64> {
+        let Some(mn) = (self.tiles_m as u64).checked_mul(self.tiles_n as u64) else {
+            return None;
+        };
+        mn.checked_mul(self.tiles_k as u64)
+    }
+
+    #[must_use]
     pub const fn total_tiles(&self) -> u64 {
-        (self.tiles_m as u64) * (self.tiles_n as u64) * (self.tiles_k as u64)
+        match self.checked_total_tiles() {
+            Some(v) => v,
+            None => 0,
+        }
     }
 
     #[must_use]
     pub const fn decode_linear_index(&self, linear: u64) -> Option<MacroTileCoord> {
-        let total = self.total_tiles();
+        let Some(total) = self.checked_total_tiles() else {
+            return None;
+        };
         if total == 0 || linear >= total {
             return None;
         }
@@ -56,8 +69,11 @@ pub fn locate_divergent_macro_tile(
     if grid.tiles_m == 0 || grid.tiles_n == 0 || grid.tiles_k == 0 {
         return Err(MacroTileError::InvalidGridDimensions);
     }
-    let total = grid.total_tiles() as usize;
-    if defender_roots.len() != total || challenger_roots.len() != total {
+    let total_u64 = grid
+        .checked_total_tiles()
+        .ok_or(MacroTileError::InvalidGridDimensions)?;
+    let total = usize::try_from(total_u64).map_err(|_| MacroTileError::InvalidGridDimensions)?;
+    if total == 0 || defender_roots.len() != total || challenger_roots.len() != total {
         return Err(MacroTileError::MismatchedCommitmentCount);
     }
     if defender_roots[total - 1] == challenger_roots[total - 1] {
@@ -114,5 +130,12 @@ mod tests {
         };
         assert_eq!(coord.linear_index, 37);
         assert_eq!((coord.tile_m, coord.tile_n, coord.tile_k), (2, 1, 1));
+        let huge = MacroTileGrid {
+            tiles_m: 1 << 22,
+            tiles_n: 1 << 22,
+            tiles_k: 1 << 20,
+        };
+        assert_eq!(huge.checked_total_tiles(), None);
+        assert_eq!(locate_divergent_macro_tile(huge, &[], &[]), Err(MacroTileError::InvalidGridDimensions));
     }
 }

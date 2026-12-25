@@ -22,7 +22,7 @@ pub struct RaptorQObjectLayout {
     pub object_bytes: u64,
     pub symbol_bytes: usize,
     pub symbols_per_block: u16,
-    pub source_block_count: u16,
+    pub source_block_count: u32,
     pub last_block_symbols: u16,
     pub max_object_bytes_for_k: u64,
 }
@@ -123,7 +123,7 @@ pub const fn raptorq_plan_object(
         object_bytes,
         symbol_bytes: RAPTORQ_SYMBOL_BYTES,
         symbols_per_block,
-        source_block_count: blocks as u16,
+        source_block_count: blocks as u32,
         last_block_symbols,
         max_object_bytes_for_k: ceiling,
     })
@@ -229,7 +229,16 @@ mod tests {
     fn raptorq_sbn16_object_ceilings_and_gf256_inverses() {
         assert_eq!(RAPTORQ_MAX_OBJECT_K1024_BYTES / (1024 * 1024 * 1024), 70);
         assert_eq!(RAPTORQ_MAX_OBJECT_K256_BYTES, 18_790_481_920);
-        assert!(raptorq_plan_object(RAPTORQ_MAX_OBJECT_K1024_BYTES, 1_024).is_ok());
+        let Ok(layout) = raptorq_plan_object(RAPTORQ_MAX_OBJECT_K1024_BYTES, 1_024) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(layout.source_block_count, 65_536);
+        let Ok(layout256) = raptorq_plan_object(RAPTORQ_MAX_OBJECT_K256_BYTES, 256) else {
+            assert_eq!(0, 1);
+            return;
+        };
+        assert_eq!(layout256.source_block_count, 65_536);
         assert!(raptorq_plan_object(RAPTORQ_MAX_OBJECT_K1024_BYTES + 1, 1_024).is_err());
 
         for x in 1u8..=255 {

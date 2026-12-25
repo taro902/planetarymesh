@@ -148,7 +148,7 @@ fn ext2_mul(a: Fp61Ext2, b: Fp61Ext2) -> Fp61Ext2 {
 fn main(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let gid: u32 = global_id.x;
     let half_n: u32 = cfg.n >> 1u;
-    if (gid >= half_n) {
+    if (gid >= half_n || cfg.stage_half == 0u) {
         return;
     }
     let block: u32 = gid / cfg.stage_half;

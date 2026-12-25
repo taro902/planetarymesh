@@ -56,10 +56,22 @@ impl Q2E8Block {
         let bits_u16 = u16::from_le_bytes(self.packed_bits);
         let mut out = [0i16; E8_GROUP_LEN];
         let mut j = 0usize;
+        let shift = if self.scale_shift > 15 {
+            15
+        } else {
+            self.scale_shift
+        };
         while j < E8_GROUP_LEN {
             let code = ((bits_u16 >> (2 * j)) & 0x03) as i16;
-            let level = code * 2 - 3;
-            out[j] = level << self.scale_shift;
+            let level = (code * 2 - 3) as i32;
+            let scaled = level << shift;
+            out[j] = if scaled > (i16::MAX as i32) {
+                i16::MAX
+            } else if scaled < (i16::MIN as i32) {
+                i16::MIN
+            } else {
+                scaled as i16
+            };
             j += 1;
         }
         out
@@ -407,5 +419,23 @@ mod tests {
         let freed = arena.free_sequence(1)?;
         ensure(freed == 4 && arena.free_blocks() == 60)?;
         arena.verify_no_aliasing()
+    }
+
+    #[test]
+    fn test_q2e8_dequantize_handles_corrupted_scale_shift() {
+        let blk = Q2E8Block {
+            packed_bits: [0xE4, 0x1B],
+            scale_shift: 255,
+        };
+        let dq = blk.dequantize_8();
+        assert_eq!(dq[0], i16::MIN);
+        assert_eq!(dq[3], i16::MAX);
+        for sh in 13u8..=255u8 {
+            let b = Q2E8Block {
+                packed_bits: [0xE4, 0x1B],
+                scale_shift: sh,
+            };
+            let _ = b.dequantize_8();
+        }
     }
 }

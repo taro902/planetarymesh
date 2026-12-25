@@ -106,6 +106,9 @@ pub fn pack_int4_symmetric_u32(
 
     let scale_f16 = f32_to_f16_bits(max_abs / 7.0);
     let scale = f16_bits_to_f32(scale_f16);
+    if !scale.is_finite() {
+        return Err(PackError::NonFiniteInput { index: 0 });
+    }
     let inv_scale = if scale > 0.0 { 1.0 / scale } else { 0.0 };
 
     let mut w = 0;
@@ -199,9 +202,18 @@ pub fn pack_int4_asymmetric_u32(
 
     let zero_point_f16 = f32_to_f16_bits(min_v);
     let zero_point = f16_bits_to_f32(zero_point_f16);
+    if !zero_point.is_finite() {
+        return Err(PackError::NonFiniteInput { index: 0 });
+    }
     let span = max_v - zero_point;
+    if !span.is_finite() {
+        return Err(PackError::NonFiniteInput { index: 0 });
+    }
     let scale_f16 = f32_to_f16_bits(if span > 0.0 { span / 15.0 } else { 0.0 });
     let scale = f16_bits_to_f32(scale_f16);
+    if !scale.is_finite() {
+        return Err(PackError::NonFiniteInput { index: 0 });
+    }
     let inv_scale = if scale > 0.0 { 1.0 / scale } else { 0.0 };
 
     let mut w = 0;
@@ -287,6 +299,9 @@ pub fn pack_int8_symmetric_u32(
 
     let scale_f16 = f32_to_f16_bits(max_abs / 127.0);
     let scale = f16_bits_to_f32(scale_f16);
+    if !scale.is_finite() {
+        return Err(PackError::NonFiniteInput { index: 0 });
+    }
     let inv_scale = if scale > 0.0 { 1.0 / scale } else { 0.0 };
 
     let mut w = 0;

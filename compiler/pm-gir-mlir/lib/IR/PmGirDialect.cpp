@@ -67,7 +67,8 @@ LogicalResult TileScheduleAttr::verify(function_ref<InFlightDiagnostic()> emitEr
     return emitError() << "thread tile dimensions must be positive";
   }
   if (workgroupSizeX == 0u || workgroupSizeY == 0u ||
-      workgroupSizeX * workgroupSizeY > kPortableMaxWorkgroupInvocations) {
+      static_cast<uint64_t>(workgroupSizeX) * static_cast<uint64_t>(workgroupSizeY) >
+          kPortableMaxWorkgroupInvocations) {
     return emitError() << "workgroup invocations exceed portable ceiling of "
                        << kPortableMaxWorkgroupInvocations;
   }

@@ -29,7 +29,11 @@ pub const fn q824_div(a: u32, b: u32) -> Result<u32, TreeSpecDecError> {
     if b == 0 {
         return Err(TreeSpecDecError::InvalidDistribution);
     }
-    Ok((((a as u64) << Q824_SHIFT) / (b as u64)) as u32)
+    let q = ((a as u64) << Q824_SHIFT) / (b as u64);
+    if q > (u32::MAX as u64) {
+        return Err(TreeSpecDecError::InvalidDistribution);
+    }
+    Ok(q as u32)
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -48,7 +52,7 @@ pub fn compute_tree_vs_chain_speedup(
     branches_m: usize,
     depth_gamma: usize,
 ) -> Result<TreeSpeedupReport, TreeSpecDecError> {
-    if alpha_q824 > Q824_ONE || branches_m == 0 || depth_gamma == 0 {
+    if alpha_q824 > Q824_ONE || branches_m == 0 || depth_gamma == 0 || depth_gamma > (u32::MAX as usize) {
         return Err(TreeSpecDecError::InvalidDepth);
     }
     let one_minus_a = Q824_ONE - alpha_q824;
@@ -288,6 +292,7 @@ mod tests {
             q / 2,
         )?;
         let is_bonus = matches!(d2, DraftStepDecision::BonusFromResidual { .. });
+        ensure(q824_div(256, 1).is_err())?;
         ensure(is_bonus)
     }
 }

@@ -28,7 +28,12 @@ pub const fn isqrt_u128(n: u128) -> u128 {
 
 pub const fn min_fiber_rtt_q824_from_km(distance_km: u64) -> i64 {
     let num = (distance_km as u128) * 2u128 * (Q824_ONE as u128);
-    (num / (FIBER_SPEED_KM_PER_MS as u128)) as i64
+    let q = num / (FIBER_SPEED_KM_PER_MS as u128);
+    if q > (i64::MAX as u128) {
+        i64::MAX
+    } else {
+        q as i64
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -57,11 +62,19 @@ impl VivaldiCoordQ824 {
     }
 
     pub const fn predict_rtt_ms_q824(&self, other: &Self) -> i64 {
-        let dx = (self.x_q824 as i128) - (other.x_q824 as i128);
-        let dy = (self.y_q824 as i128) - (other.y_q824 as i128);
-        let dz = (self.z_q824 as i128) - (other.z_q824 as i128);
-        let sq = (dx * dx + dy * dy + dz * dz) as u128;
-        let euclid = isqrt_u128(sq) as i64;
+        let dx = ((self.x_q824 as i128) - (other.x_q824 as i128)).unsigned_abs();
+        let dy = ((self.y_q824 as i128) - (other.y_q824 as i128)).unsigned_abs();
+        let dz = ((self.z_q824 as i128) - (other.z_q824 as i128)).unsigned_abs();
+        let sq = dx
+            .saturating_mul(dx)
+            .saturating_add(dy.saturating_mul(dy))
+            .saturating_add(dz.saturating_mul(dz));
+        let root = isqrt_u128(sq);
+        let euclid = if root > (i64::MAX as u128) {
+            i64::MAX
+        } else {
+            root as i64
+        };
         euclid
             .saturating_add(self.height_q824)
             .saturating_add(other.height_q824)
@@ -101,10 +114,19 @@ impl VivaldiCoordQ824 {
         let dx = self.x_q824.saturating_sub(remote.x_q824);
         let dy = self.y_q824.saturating_sub(remote.y_q824);
         let dz = self.z_q824.saturating_sub(remote.z_q824);
-        let norm_sq = ((dx as i128) * (dx as i128)
-            + (dy as i128) * (dy as i128)
-            + (dz as i128) * (dz as i128)) as u128;
-        let norm = isqrt_u128(norm_sq) as i64;
+        let ux_abs = dx.unsigned_abs() as u128;
+        let uy_abs = dy.unsigned_abs() as u128;
+        let uz_abs = dz.unsigned_abs() as u128;
+        let norm_sq = ux_abs
+            .saturating_mul(ux_abs)
+            .saturating_add(uy_abs.saturating_mul(uy_abs))
+            .saturating_add(uz_abs.saturating_mul(uz_abs));
+        let norm_u = isqrt_u128(norm_sq);
+        let norm = if norm_u > (i64::MAX as u128) {
+            i64::MAX
+        } else {
+            norm_u as i64
+        };
 
         if norm > 0 {
             let ux = div_q824(dx, norm);

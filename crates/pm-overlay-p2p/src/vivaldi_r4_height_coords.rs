@@ -33,9 +33,15 @@ impl VivaldiCoord {
         if !rtt.is_finite() || rtt <= 0.0 {
             return;
         }
+        if !remote.height_q824_ok() {
+            return;
+        }
         let d_hat = vivaldi_distance_ms(*self, remote);
+        if !d_hat.is_finite() {
+            return;
+        }
         let err_sum = self.error + remote.error;
-        let w = if err_sum > 1e-6 {
+        let w = if err_sum.is_finite() && err_sum > 1e-6 {
             self.error / err_sum
         } else {
             0.5
@@ -47,7 +53,7 @@ impl VivaldiCoord {
         let es = abs_diff / denom;
 
         let next_err = es * VIVALDI_CE * w + self.error * (1.0 - VIVALDI_CE * w);
-        self.error = if next_err < VIVALDI_MIN_ERROR {
+        let next_err_clamped = if !next_err.is_finite() || next_err < VIVALDI_MIN_ERROR {
             VIVALDI_MIN_ERROR
         } else if next_err > VIVALDI_MAX_ERROR {
             VIVALDI_MAX_ERROR
@@ -57,17 +63,30 @@ impl VivaldiCoord {
 
         let delta = VIVALDI_CC * w;
         let force = delta * diff_rtt;
+        if !force.is_finite() {
+            return;
+        }
 
         let mut d = [0.0f32; VIVALDI_DIM];
         let mut sq_sum = 0.0f32;
         let mut i = 0;
         while i < VIVALDI_DIM {
-            d[i] = self.vec4[i] - remote.vec4[i];
-            sq_sum += d[i] * d[i];
+            let di = self.vec4[i] - remote.vec4[i];
+            if !di.is_finite() {
+                return;
+            }
+            d[i] = di;
+            sq_sum += di * di;
             i += 1;
+        }
+        if !sq_sum.is_finite() {
+            return;
         }
 
         let norm = det_sqrt_f32(sq_sum);
+        if !norm.is_finite() {
+            return;
+        }
         let mut unit = [0.0f32; VIVALDI_DIM];
         if norm < 1e-4 {
             unit[(tie_break_seed as usize) & 3] = 1.0;
@@ -80,17 +99,37 @@ impl VivaldiCoord {
             }
         }
 
+        let mut next_vec = [0.0f32; VIVALDI_DIM];
         let mut m = 0;
         while m < VIVALDI_DIM {
-            self.vec4[m] = ftz_canonical_f32(self.vec4[m] + force * unit[m]);
+            let v = ftz_canonical_f32(self.vec4[m] + force * unit[m]);
+            if !v.is_finite() {
+                return;
+            }
+            next_vec[m] = v;
             m += 1;
         }
         let next_h = self.height_ms + force * 0.5;
+        if !next_h.is_finite() {
+            return;
+        }
+        self.error = next_err_clamped;
+        self.vec4 = next_vec;
         self.height_ms = if next_h < 0.0 {
             0.0
         } else {
             ftz_canonical_f32(next_h)
         };
+    }
+
+    #[must_use]
+    const fn height_q824_ok(self) -> bool {
+        self.vec4[0].is_finite()
+            && self.vec4[1].is_finite()
+            && self.vec4[2].is_finite()
+            && self.vec4[3].is_finite()
+            && self.height_ms.is_finite()
+            && self.error.is_finite()
     }
 }
 
@@ -102,7 +141,7 @@ impl Default for VivaldiCoord {
 
 #[must_use]
 pub const fn det_sqrt_f32(x: f32) -> f32 {
-    if x <= 0.0 {
+    if !x.is_finite() || x <= 0.0 {
         return 0.0;
     }
     let bits = x.to_bits();

@@ -22,13 +22,17 @@ pub struct WeibullChurnProber {
 impl WeibullChurnProber {
     #[must_use]
     pub const fn new(shape_k: f32, scale_lambda_secs: f32, target_miss_prob: f32) -> Self {
-        let k = if shape_k <= 0.1 { 0.1 } else { shape_k };
-        let lam = if scale_lambda_secs < 60.0 {
+        let k = if !shape_k.is_finite() || shape_k <= 0.1 {
+            0.1
+        } else {
+            shape_k
+        };
+        let lam = if !scale_lambda_secs.is_finite() || scale_lambda_secs < 60.0 {
             60.0
         } else {
             scale_lambda_secs
         };
-        let target = if target_miss_prob < 0.005 {
+        let target = if !target_miss_prob.is_finite() || target_miss_prob < 0.005 {
             0.005
         } else if target_miss_prob > 0.25 {
             0.25
@@ -63,12 +67,14 @@ impl WeibullChurnProber {
         let t_over_lam_km1 = exp_f32_det((self.shape_k - 1.0) * ln_ratio);
         let hazard = (self.shape_k / self.scale_lambda_secs) * t_over_lam_km1;
 
-        let raw_interval = if hazard > 1e-9 {
+        let raw_interval = if hazard.is_finite() && hazard > 1e-9 {
             self.target_miss_prob / hazard
         } else {
             WEIBULL_MAX_PROBE_SECS as f32
         };
-        let clamped = if raw_interval < (WEIBULL_MIN_PROBE_SECS as f32) {
+        let clamped = if !raw_interval.is_finite() {
+            WEIBULL_MAX_PROBE_SECS
+        } else if raw_interval < (WEIBULL_MIN_PROBE_SECS as f32) {
             WEIBULL_MIN_PROBE_SECS
         } else if raw_interval > (WEIBULL_MAX_PROBE_SECS as f32) {
             WEIBULL_MAX_PROBE_SECS

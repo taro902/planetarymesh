@@ -151,16 +151,20 @@ impl CoupledOliaController {
             return;
         }
 
-        let leg_rate = self.legs[leg_idx].rate_score_bps();
-        let coupled_inc = ((acked_bytes as u64) * (MSS_PAYLOAD_BYTES as u64) * leg_rate)
-            / (sum_rate.saturating_mul(self.legs[leg_idx].cwnd_bytes as u64).max(1));
-        let alpha_bonus: u64 = if leg_idx == best_leg {
-            ((acked_bytes as u64) * (MSS_PAYLOAD_BYTES as u64))
-                / ((self.legs[leg_idx].cwnd_bytes as u64).max(1) * 4)
+        let leg_rate = self.legs[leg_idx].rate_score_bps() as u128;
+        let denom = (sum_rate as u128)
+            .saturating_mul(self.legs[leg_idx].cwnd_bytes as u128)
+            .max(1);
+        let coupled_inc = ((acked_bytes as u128) * (MSS_PAYLOAD_BYTES as u128) * leg_rate) / denom;
+        let alpha_bonus: u128 = if leg_idx == best_leg {
+            ((acked_bytes as u128) * (MSS_PAYLOAD_BYTES as u128))
+                / ((self.legs[leg_idx].cwnd_bytes as u128).max(1) * 4)
         } else {
             0
         };
-        let total_inc = (coupled_inc + alpha_bonus).min(MSS_PAYLOAD_BYTES as u64) as u32;
+        let total_inc = coupled_inc
+            .saturating_add(alpha_bonus)
+            .min(MSS_PAYLOAD_BYTES as u128) as u32;
         let next_cwnd = self.legs[leg_idx].cwnd_bytes.saturating_add(total_inc);
         self.legs[leg_idx].cwnd_bytes = if next_cwnd > MAX_CWND_BYTES {
             MAX_CWND_BYTES
@@ -217,5 +221,14 @@ mod tests {
         assert_eq!(ctrl.select_best_path_for_packet(), Some(1));
         assert!(ctrl.legs[0].can_enqueue_dcsctp(DCSCTP_BUFFERED_LOW_BYTES, 200_000));
         assert!(!ctrl.legs[0].can_enqueue_dcsctp(DCSCTP_HARD_CAP_BYTES + 1, 200_000));
+    }
+
+    #[test]
+    fn olia_large_acked_bytes_does_not_overflow() {
+        let mut ctrl = CoupledOliaController::new_dual_path(1_000, 1_000);
+        ctrl.legs[0].cwnd_bytes = MAX_CWND_BYTES;
+        ctrl.legs[1].cwnd_bytes = MAX_CWND_BYTES;
+        ctrl.on_ack(0, u32::MAX, 500, 1_000);
+        assert!(ctrl.legs[0].cwnd_bytes <= MAX_CWND_BYTES);
     }
 }

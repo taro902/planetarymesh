@@ -122,6 +122,8 @@ pub fn specialize_coop_megakernel_wgsl(
     if tile_plan.shmem_bytes > MEGAKERNEL_MAX_SHMEM_BYTES
         || tile_plan.workgroup_size == 0
         || tile_plan.workgroup_size > 256
+        || (tile_plan.tile_m != 16 && tile_plan.tile_m != 32)
+        || (tile_plan.tile_n != 16 && tile_plan.tile_n != 32)
         || (tile_plan.tile_k != 16 && tile_plan.tile_k != 32 && tile_plan.tile_k != 64)
     {
         return Err(TernaryKvError::InvalidDimension);
@@ -395,6 +397,23 @@ mod tests {
             },
             oversized,
         );
-        ensure(res == Err(TernaryKvError::InvalidDimension))
+        ensure(res == Err(TernaryKvError::InvalidDimension))?;
+        let tiny_tile = MegakernelTilePlan {
+            tile_m: 8,
+            tile_n: 8,
+            shmem_bytes: 2_048,
+            ..oversized
+        };
+        ensure(
+            specialize_coop_megakernel_wgsl(
+                GpuCoopMatrixCaps {
+                    supports_coop_matrix: true,
+                    supports_subgroups: false,
+                    subgroup_size: 0,
+                    max_shmem_bytes: MEGAKERNEL_MAX_SHMEM_BYTES,
+                },
+                tiny_tile,
+            ) == Err(TernaryKvError::InvalidDimension)
+        )
     }
 }

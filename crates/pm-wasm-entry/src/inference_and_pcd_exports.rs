@@ -10,12 +10,16 @@ use pm_scheduler::tree_specdec_q824::{
 use pm_ternary_kv::ternary_5trit_codec::{Trit, encode_5trits};
 use pm_ternary_kv::tmac_lut4_gemv::TmacLut4;
 
+use crate::check_ptr_range;
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pm_mpc_pcg_params_check(
     out_seed_bytes: *mut u32,
     out_expanded_bytes: *mut u32,
 ) -> i32 {
-    if out_seed_bytes.is_null() || out_expanded_bytes.is_null() {
+    if !check_ptr_range(out_seed_bytes.addr(), core::mem::size_of::<u32>())
+        || !check_ptr_range(out_expanded_bytes.addr(), core::mem::size_of::<u32>())
+    {
         return -1;
     }
     let p = PcgParams::PRODUCTION;
@@ -23,8 +27,8 @@ pub unsafe extern "C" fn pm_mpc_pcg_params_check(
         return -2;
     }
     unsafe {
-        *out_seed_bytes = p.seed_bytes as u32;
-        *out_expanded_bytes = p.expanded_bytes as u32;
+        out_seed_bytes.write_unaligned(p.seed_bytes as u32);
+        out_expanded_bytes.write_unaligned(p.expanded_bytes as u32);
     }
     p.prange_isd_bits as i32
 }
@@ -47,7 +51,7 @@ pub unsafe extern "C" fn pm_pcd_whir_next_coset(
     next_cosets: u32,
     out_slot: *mut u32,
 ) -> i32 {
-    if out_slot.is_null() {
+    if !check_ptr_range(out_slot.addr(), core::mem::size_of::<u32>()) {
         return -1;
     }
     match whir_next_coset_target(
@@ -57,7 +61,7 @@ pub unsafe extern "C" fn pm_pcd_whir_next_coset(
     ) {
         Ok((next_c, slot)) => {
             unsafe {
-                *out_slot = slot as u32;
+                out_slot.write_unaligned(slot as u32);
             }
             next_c as i32
         }
@@ -113,7 +117,9 @@ pub unsafe extern "C" fn pm_sched_ring_overlap_check(
     out_t_comp_us: *mut u32,
     out_t_comm_us: *mut u32,
 ) -> i32 {
-    if out_t_comp_us.is_null() || out_t_comm_us.is_null() {
+    if !check_ptr_range(out_t_comp_us.addr(), core::mem::size_of::<u32>())
+        || !check_ptr_range(out_t_comm_us.addr(), core::mem::size_of::<u32>())
+    {
         return -1;
     }
     let spec = match profile_id {
@@ -125,8 +131,8 @@ pub unsafe extern "C" fn pm_sched_ring_overlap_check(
     match compute_ring_overlap(spec) {
         Ok(rep) => {
             unsafe {
-                *out_t_comp_us = rep.t_comp_us as u32;
-                *out_t_comm_us = rep.t_comm_us as u32;
+                out_t_comp_us.write_unaligned(rep.t_comp_us as u32);
+                out_t_comm_us.write_unaligned(rep.t_comm_us as u32);
             }
             if rep.full_overlap { 1 } else { 0 }
         }
@@ -151,13 +157,16 @@ pub unsafe extern "C" fn pm_fec_gf256_inv_and_cl13_magic(
     a: u32,
     out_cl13_magic: *mut u32,
 ) -> i32 {
-    if out_cl13_magic.is_null() || !(1..=255).contains(&a) || !verify_cl13_cl16_geometry() {
+    if !check_ptr_range(out_cl13_magic.addr(), core::mem::size_of::<u32>())
+        || !(1..=255).contains(&a)
+        || !verify_cl13_cl16_geometry()
+    {
         return -1;
     }
     match gf256_inv(a as u8) {
         Ok(inv) => {
             unsafe {
-                *out_cl13_magic = SAB_CL13_MAGIC;
+                out_cl13_magic.write_unaligned(SAB_CL13_MAGIC);
             }
             inv as i32
         }
@@ -171,4 +180,21 @@ pub unsafe extern "C" fn pm_ternary_paged_kv_block_count(context_tokens: u32) ->
         return -1;
     }
     context_tokens.div_ceil(16) as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inference_and_pcd_exports_handle_unaligned_output_pointers() {
+        let mut buf = [0u8; 16];
+        let p0 = unsafe { buf.as_mut_ptr().add(1).cast::<u32>() };
+        let p1 = unsafe { buf.as_mut_ptr().add(5).cast::<u32>() };
+        assert!(unsafe { pm_mpc_pcg_params_check(p0, p1) } > 0);
+        assert!(unsafe { pm_pcd_whir_next_coset(0, 8, 4, p0) } >= 0);
+        assert!(unsafe { pm_sched_ring_overlap_check(0, p0, p1) } >= 0);
+        assert!(unsafe { pm_fec_gf256_inv_and_cl13_magic(2, p0) } > 0);
+        assert_eq!(unsafe { p0.read_unaligned() }, SAB_CL13_MAGIC);
+    }
 }

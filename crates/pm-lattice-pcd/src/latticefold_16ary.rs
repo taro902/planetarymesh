@@ -208,7 +208,7 @@ pub fn fold_16ary_commitments(
     let mut child_digests = [[0u8; 32]; FOLD_ARITY_16];
     for i in 0..FOLD_ARITY_16 {
         let ch = &children[i];
-        if ch.epoch_id != epoch_id || ch.depth + 1 != depth {
+        if ch.epoch_id != epoch_id || ch.depth != depth - 1 {
             return Err(LatticePcdError::FoldProofInvalid);
         }
         if ch.start_leaf != intervals[i].start_leaf || ch.end_leaf != intervals[i].end_leaf {
@@ -266,7 +266,7 @@ pub fn verify_16ary_fold(
     let mut expected_digests = [[0u8; 32]; FOLD_ARITY_16];
     for i in 0..FOLD_ARITY_16 {
         let ch = &children[i];
-        if ch.epoch_id != proof.epoch_id || ch.depth + 1 != proof.depth {
+        if ch.epoch_id != proof.epoch_id || ch.depth != proof.depth - 1 {
             return Err(LatticePcdError::FoldProofInvalid);
         }
         if ch.start_leaf != intervals[i].start_leaf || ch.end_leaf != intervals[i].end_leaf {
@@ -412,6 +412,44 @@ mod tests {
             Fp61Limb32::from_u64_mod(bad_children[0].gpu_digest_limbs[0].to_u64() + 1);
         assert_eq!(
             verify_16ary_fold(&intervals, &bad_children, &proof),
+            Err(LatticePcdError::FoldProofInvalid)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn test_16ary_fold_rejects_u32_max_child_depth() -> Result<(), LatticePcdError> {
+        let matrix = AjtaiMatrix::expand_from_seed(&[0x16u8; 32]);
+        let step = 4_096u64;
+        let epoch_id = 46u64;
+        let mut iv_vec = Vec::with_capacity(FOLD_ARITY_16);
+        let mut ch_vec = Vec::with_capacity(FOLD_ARITY_16);
+        for i in 0..FOLD_ARITY_16 {
+            let s = (i as u64) * step;
+            let e = s + step;
+            iv_vec.push(LatticeDagInterval {
+                child_index: i as u8,
+                start_leaf: s,
+                end_leaf: e,
+            });
+            let w = make_child_witness(i)?;
+            let com = commit(&matrix, &w)?;
+            ch_vec.push(LatticeFoldInstance::new(3, epoch_id, s, e, com, 16)?);
+        }
+        let intervals: [LatticeDagInterval; FOLD_ARITY_16] = iv_vec
+            .try_into()
+            .map_err(|_| LatticePcdError::InvalidChildCount)?;
+        let mut children: [LatticeFoldInstance; FOLD_ARITY_16] = ch_vec
+            .try_into()
+            .map_err(|_| LatticePcdError::InvalidChildCount)?;
+        let proof = fold_16ary_commitments(epoch_id, 4, &intervals, &children)?;
+        children[0].depth = u32::MAX;
+        assert_eq!(
+            fold_16ary_commitments(epoch_id, 4, &intervals, &children),
+            Err(LatticePcdError::FoldProofInvalid)
+        );
+        assert_eq!(
+            verify_16ary_fold(&intervals, &children, &proof),
             Err(LatticePcdError::FoldProofInvalid)
         );
         Ok(())

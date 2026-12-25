@@ -39,7 +39,12 @@ pub enum RnsBaseTier {
 }
 
 pub const fn select_exact_rns_tier(max_abs_a: u64, max_abs_b: u64, k_len: u64) -> RnsBaseTier {
-    let prod = (max_abs_a as u128) * (max_abs_b as u128) * (k_len as u128);
+    let Some(ab) = (max_abs_a as u128).checked_mul(max_abs_b as u128) else {
+        return RnsBaseTier::RequiresSplitK;
+    };
+    let Some(prod) = ab.checked_mul(k_len as u128) else {
+        return RnsBaseTier::RequiresSplitK;
+    };
     if prod <= M4_HALF as u128 {
         RnsBaseTier::Rns4Vec4
     } else if prod <= M5_HALF as u128 {

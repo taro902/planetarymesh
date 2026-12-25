@@ -53,7 +53,8 @@ impl FlashCrowdPowDampener {
         self.window_arrivals = self.window_arrivals.saturating_add(count);
 
         let overload_x100 = ((self.window_arrivals as u64).saturating_mul(100)
-            / (self.target_capacity_per_window as u64)) as u32;
+            / (self.target_capacity_per_window as u64))
+            .min(u64::from(u32::MAX)) as u32;
 
         let target_bits = if self.window_arrivals <= self.target_capacity_per_window {
             BASE_POW_BITS

@@ -34,6 +34,8 @@ use pm_ternary_kv::megakernel_specializer::{plan_megakernel_tiling, xor_swizzle_
 use pm_webgpu_prover::fp61_u32_limbs::{Fp61Ext2Limb32, Fp61Limb32};
 use pm_webgpu_prover::gpu_ntt_sumcheck_plan::sumcheck_deg4_round_eval;
 
+use crate::check_ptr_range;
+
 const EXT2_QUAD_BYTES: usize = 16;
 const SUMCHECK_MAX_TABLE_LEN: usize = 64;
 const SUMCHECK_OUT_BYTES: usize = 5 * EXT2_QUAD_BYTES;
@@ -113,7 +115,7 @@ pub unsafe extern "C" fn pm_mla_q2_pack_verify(
     out_deq_sum: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_deq_sum.is_null() || out_len < 4 {
+    if out_len < 4 || !check_ptr_range(out_deq_sum.addr(), 4) {
         return -1;
     }
     if q0 > 3 || q1 > 3 || q2 > 3 || q3 > 3 {
@@ -145,7 +147,7 @@ pub unsafe extern "C" fn pm_e8p_code_verify(
     out_packed: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_packed.is_null() || out_len < 4 {
+    if out_len < 4 || !check_ptr_range(out_packed.addr(), 4) {
         return -1;
     }
     let codes = [c0, c1, c2, c3];
@@ -175,7 +177,12 @@ pub unsafe extern "C" fn pm_prover_fp61_ext2_limb_step(
     out_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if a_ptr.is_null() || b_ptr.is_null() || out_ptr.is_null() || in_len < EXT2_QUAD_BYTES || out_len < EXT2_QUAD_BYTES {
+    if in_len < EXT2_QUAD_BYTES
+        || out_len < EXT2_QUAD_BYTES
+        || !check_ptr_range(a_ptr.addr(), EXT2_QUAD_BYTES)
+        || !check_ptr_range(b_ptr.addr(), EXT2_QUAD_BYTES)
+        || !check_ptr_range(out_ptr.addr(), EXT2_QUAD_BYTES)
+    {
         return -1;
     }
     let a_bytes = unsafe { core::slice::from_raw_parts(a_ptr, EXT2_QUAD_BYTES) };
@@ -220,7 +227,11 @@ pub unsafe extern "C" fn pm_prover_sumcheck_round_eval(
     let Some(needed_bytes) = table_stride.checked_mul(4) else {
         return -1;
     };
-    if tables_bytes < needed_bytes || out_bytes < SUMCHECK_OUT_BYTES {
+    if tables_bytes < needed_bytes
+        || out_bytes < SUMCHECK_OUT_BYTES
+        || !check_ptr_range(tables_ptr.addr(), needed_bytes)
+        || !check_ptr_range(out_ptr.addr(), SUMCHECK_OUT_BYTES)
+    {
         return -1;
     }
     let in_bytes = unsafe { core::slice::from_raw_parts(tables_ptr, needed_bytes) };
@@ -270,7 +281,7 @@ pub unsafe extern "C" fn pm_eagle3_speedup_check(
     out_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_ptr.is_null() || out_len < 12 {
+    if out_len < 12 || !check_ptr_range(out_ptr.addr(), 12) {
         return -1;
     }
     if branches_m == 0 || branches_m > 16 || gamma > 32 {
@@ -440,32 +451,38 @@ pub unsafe extern "C" fn pm_pq_sig_envelope_verify(
     out_mont: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if ctx_ptr.is_null() || msg_ptr.is_null() || out_mont.is_null() || out_len < 4 {
+    if out_len < 4 || !check_ptr_range(out_mont.addr(), 4) {
         return -1;
     }
     if ctx_len > PQ_MAX_CTX_BYTES || msg_len > PQ_MAX_MSG_BYTES {
         return -2;
     }
+    if !check_ptr_range(ctx_ptr.addr(), ctx_len) || !check_ptr_range(msg_ptr.addr(), msg_len) {
+        return -1;
+    }
     if !verify_mldsa65_ntt_parameters() {
         return -3;
     }
     let reduced = mldsa65_mont_reduce(mont_a);
-    let ctx = unsafe { core::slice::from_raw_parts(ctx_ptr, ctx_len) };
-    let msg = unsafe { core::slice::from_raw_parts(msg_ptr, msg_len) };
-    let Ok(encoded) = encode_fips_pure_context_message(ctx, msg) else {
-        return -4;
+    let encoded_len = {
+        let ctx = unsafe { core::slice::from_raw_parts(ctx_ptr, ctx_len) };
+        let msg = unsafe { core::slice::from_raw_parts(msg_ptr, msg_len) };
+        let Ok(encoded) = encode_fips_pure_context_message(ctx, msg) else {
+            return -4;
+        };
+        if encoded.len() != 2 + ctx_len + msg_len
+            || encoded[0] != 0x00
+            || encoded[1] != ctx_len as u8
+            || &encoded[2..2 + ctx_len] != ctx
+            || &encoded[2 + ctx_len..] != msg
+        {
+            return -5;
+        }
+        encoded.len()
     };
-    if encoded.len() != 2 + ctx_len + msg_len
-        || encoded[0] != 0x00
-        || encoded[1] != ctx_len as u8
-        || &encoded[2..2 + ctx_len] != ctx
-        || &encoded[2 + ctx_len..] != msg
-    {
-        return -5;
-    }
     let out_bytes = unsafe { core::slice::from_raw_parts_mut(out_mont, 4) };
     out_bytes.copy_from_slice(&reduced.to_le_bytes());
-    encoded.len() as i32
+    encoded_len as i32
 }
 
 #[unsafe(no_mangle)]
@@ -478,7 +495,7 @@ pub unsafe extern "C" fn pm_loopix_delay_verify(
     out_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_ptr.is_null() || out_len < 12 {
+    if out_len < 12 || !check_ptr_range(out_ptr.addr(), 12) {
         return -1;
     }
     let Ok(neg_ln) = neg_ln_q24(u_q24) else {
@@ -503,10 +520,10 @@ pub unsafe extern "C" fn pm_rln_nullifier_check(
     msg2_ptr: *const u8,
     msg2_len: usize,
 ) -> i32 {
-    if msg1_ptr.is_null()
-        || msg2_ptr.is_null()
-        || msg1_len > RLN_MAX_MSG_BYTES
+    if msg1_len > RLN_MAX_MSG_BYTES
         || msg2_len > RLN_MAX_MSG_BYTES
+        || !check_ptr_range(msg1_ptr.addr(), msg1_len)
+        || !check_ptr_range(msg2_ptr.addr(), msg2_len)
     {
         return -1;
     }
@@ -576,7 +593,7 @@ pub unsafe extern "C" fn pm_megakernel_tile_plan(
     out_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_ptr.is_null() || out_len < 12 {
+    if out_len < 12 || !check_ptr_range(out_ptr.addr(), 12) {
         return -1;
     }
     let Ok(plan) = plan_megakernel_tiling(head_dim, tile_m, tile_n, tile_k) else {
@@ -599,7 +616,7 @@ pub unsafe extern "C" fn pm_latticefold_ajtai_digest(
     out_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_ptr.is_null() || out_len < 8 {
+    if out_len < 8 || !check_ptr_range(out_ptr.addr(), 8) {
         return -1;
     }
     let c = mod_q_u32(raw_val);
@@ -638,7 +655,7 @@ pub unsafe extern "C" fn pm_lora_byzantine_clip_check(
     let Some(needed_bytes) = elem_count.checked_mul(8) else {
         return -1;
     };
-    if grads_bytes < needed_bytes {
+    if grads_bytes < needed_bytes || !check_ptr_range(grads_ptr.addr(), needed_bytes) {
         return -1;
     }
     let max_l2_norm_sq = u128::from(max_norm_sq_lo) | (u128::from(max_norm_sq_hi) << 64);
@@ -724,7 +741,7 @@ pub unsafe extern "C" fn pm_sab_cl17_cl24_probe(
     out_magic_ptr: *mut u8,
     out_len: usize,
 ) -> i32 {
-    if out_magic_ptr.is_null() || out_len < 4 {
+    if out_len < 4 || !check_ptr_range(out_magic_ptr.addr(), 4) {
         return -1;
     }
     if !verify_cl17_cl24_geometry() {
@@ -753,15 +770,17 @@ pub unsafe extern "C" fn pm_sab_cl17_cl24_probe(
         let Some(base_byte) = base_word.checked_mul(4) else {
             return -5;
         };
-        if sab_len < needed_bytes {
+        if sab_len < needed_bytes || !check_ptr_range(sab_ptr.addr(), needed_bytes) {
             return -5;
         }
-        let sab_slice = unsafe { core::slice::from_raw_parts(sab_ptr, needed_bytes) };
         let mut line_words = [0i32; CACHE_LINE_WORDS];
-        let mut w = 0usize;
-        while w < CACHE_LINE_WORDS {
-            line_words[w] = read_u32_le(sab_slice, base_byte + w * 4) as i32;
-            w += 1;
+        {
+            let sab_slice = unsafe { core::slice::from_raw_parts(sab_ptr, needed_bytes) };
+            let mut w = 0usize;
+            while w < CACHE_LINE_WORDS {
+                line_words[w] = read_u32_le(sab_slice, base_byte + w * 4) as i32;
+                w += 1;
+            }
         }
         let obs_magic = line_words[0] as u32;
         let obs_ver = line_words[1] as u32;

@@ -25,10 +25,14 @@ export function computeClampedSurfaceDimensions(
   nativeDpr: number,
   pidScaleQ12: number,
 ): AdaptiveSurfaceDimensions {
-  const effDpr = Math.min(MAX_ADAPTIVE_DPR, Math.max(1.0, nativeDpr));
-  const clampedScaleQ12 = Math.min(4096, Math.max(1024, pidScaleQ12 | 0));
-  const rawW = cssWidthPx * effDpr;
-  const rawH = cssHeightPx * effDpr;
+  const safeW = Number.isFinite(cssWidthPx) && cssWidthPx > 0 ? cssWidthPx : 1280;
+  const safeH = Number.isFinite(cssHeightPx) && cssHeightPx > 0 ? cssHeightPx : 720;
+  const safeDpr = Number.isFinite(nativeDpr) ? nativeDpr : 1.0;
+  const safeQ12 = Number.isFinite(pidScaleQ12) ? pidScaleQ12 : 4096;
+  const effDpr = Math.min(MAX_ADAPTIVE_DPR, Math.max(1.0, safeDpr));
+  const clampedScaleQ12 = Math.min(4096, Math.max(1024, safeQ12 | 0));
+  const rawW = safeW * effDpr;
+  const rawH = safeH * effDpr;
   const capScale = rawH > MAX_ADAPTIVE_HEIGHT_PX && rawH > 0 ? MAX_ADAPTIVE_HEIGHT_PX / rawH : 1.0;
   const finalScale = Math.min(clampedScaleQ12 / 4096, capScale);
   const widthPx = Math.max(160, Math.floor(rawW * finalScale));

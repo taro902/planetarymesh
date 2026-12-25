@@ -64,7 +64,7 @@ pub fn slice_payload_by_upload(
             peer_index: peers[k].peer_index,
             symbol_offset: 0,
             symbol_count: sym,
-            byte_len: sym * (WIRE_MAX_PAYLOAD_BYTES as u64),
+            byte_len: sym.saturating_mul(WIRE_MAX_PAYLOAD_BYTES as u64),
         };
         assigned += sym;
         k += 1;
@@ -72,9 +72,11 @@ pub fn slice_payload_by_upload(
 
     if assigned < total_symbols {
         let rem = total_symbols - assigned;
-        out_allocs[best_peer].symbol_count += rem;
-        out_allocs[best_peer].byte_len =
-            out_allocs[best_peer].symbol_count * (WIRE_MAX_PAYLOAD_BYTES as u64);
+        out_allocs[best_peer].symbol_count =
+            out_allocs[best_peer].symbol_count.saturating_add(rem);
+        out_allocs[best_peer].byte_len = out_allocs[best_peer]
+            .symbol_count
+            .saturating_mul(WIRE_MAX_PAYLOAD_BYTES as u64);
     }
 
     let mut cursor = 0u64;

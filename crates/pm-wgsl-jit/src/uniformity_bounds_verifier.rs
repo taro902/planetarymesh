@@ -43,6 +43,7 @@ pub enum VerifyError {
     NonUniformBarrier,
     SharedOutOfBounds,
     InvalidTileK,
+    NestingLimitExceeded,
 }
 
 fn check_stmt_list(ctx: Uniformity, stmts: &[WgslStmt]) -> Result<(), VerifyError> {
@@ -74,19 +75,18 @@ fn check_stmt_list(ctx: Uniformity, stmts: &[WgslStmt]) -> Result<(), VerifyErro
                     if *row_bound > *tile_m || *col_v4_bound > c_row {
                         return Err(VerifyError::SharedOutOfBounds);
                     }
-                    let max_elems = (*tile_m).saturating_mul(c_row);
+                    let Some(max_elems) = (*tile_m).checked_mul(c_row) else {
+                        return Err(VerifyError::SharedOutOfBounds);
+                    };
                     if max_elems > *shared_capacity {
                         return Err(VerifyError::SharedOutOfBounds);
                     }
-                    for r in 0..*row_bound {
-                        for c in 0..*col_v4_bound {
-                            let Some(swz) = xor_swizzle_v4(r, c, *tile_k) else {
-                                return Err(VerifyError::SharedOutOfBounds);
-                            };
-                            let linear = r * c_row + swz;
-                            if linear >= *shared_capacity {
-                                return Err(VerifyError::SharedOutOfBounds);
-                            }
+                    if *row_bound > 0 && *col_v4_bound > 0 {
+                        let Some(swz_chk) = xor_swizzle_v4(0, 0, *tile_k) else {
+                            return Err(VerifyError::SharedOutOfBounds);
+                        };
+                        if swz_chk >= c_row {
+                            return Err(VerifyError::SharedOutOfBounds);
                         }
                     }
                 }
@@ -96,11 +96,17 @@ fn check_stmt_list(ctx: Uniformity, stmts: &[WgslStmt]) -> Result<(), VerifyErro
                     else_branch,
                 } => {
                     let next_ctx = cur_ctx.join(*cond_uniformity);
-                    if !else_branch.is_empty() && sp < 16 {
+                    if !else_branch.is_empty() {
+                        if sp >= 16 {
+                            return Err(VerifyError::NestingLimitExceeded);
+                        }
                         stack[sp] = (next_ctx, else_branch.as_slice());
                         sp += 1;
                     }
-                    if !then_branch.is_empty() && sp < 16 {
+                    if !then_branch.is_empty() {
+                        if sp >= 16 {
+                            return Err(VerifyError::NestingLimitExceeded);
+                        }
                         stack[sp] = (next_ctx, then_branch.as_slice());
                         sp += 1;
                     }
@@ -110,7 +116,10 @@ fn check_stmt_list(ctx: Uniformity, stmts: &[WgslStmt]) -> Result<(), VerifyErro
                     body,
                 } => {
                     let next_ctx = cur_ctx.join(*bound_uniformity);
-                    if !body.is_empty() && sp < 16 {
+                    if !body.is_empty() {
+                        if sp >= 16 {
+                            return Err(VerifyError::NestingLimitExceeded);
+                        }
                         stack[sp] = (next_ctx, body.as_slice());
                         sp += 1;
                     }
@@ -172,5 +181,22 @@ mod tests {
             shared_capacity: 100,
         }];
         assert_eq!(verify_kernel_ir(&invalid_oob), Err(VerifyError::SharedOutOfBounds));
+        let overflow_oob = vec![WgslStmt::SharedAccess {
+            row_bound: 1,
+            col_v4_bound: 1,
+            tile_m: 0x4000_0001,
+            tile_k: 16,
+            shared_capacity: u32::MAX,
+        }];
+        assert_eq!(verify_kernel_ir(&overflow_oob), Err(VerifyError::SharedOutOfBounds));
+        let mut deep = Vec::new();
+        for _ in 0..9 {
+            deep.push(WgslStmt::If {
+                cond_uniformity: Uniformity::NonUniform,
+                then_branch: vec![WgslStmt::WorkgroupBarrier],
+                else_branch: vec![WgslStmt::ComputeLocal],
+            });
+        }
+        assert_eq!(verify_kernel_ir(&deep), Err(VerifyError::NestingLimitExceeded));
     }
 }

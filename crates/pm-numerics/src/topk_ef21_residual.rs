@@ -244,10 +244,9 @@ pub fn quantize_symmetric_i8(
     }
 
     let scale = max_abs / 127.0;
-    let inv_scale = 127.0 / max_abs;
     let mut j = 0;
     while j < values.len() {
-        let scaled = ftz_canonical_f32(values[j]) * inv_scale;
+        let scaled = ((ftz_canonical_f32(values[j]) as f64) * 127.0) / (max_abs as f64);
         let q = if scaled >= 0.0 {
             let t = (scaled + 0.5) as i32;
             if t > 127 { 127i8 } else { t as i8 }

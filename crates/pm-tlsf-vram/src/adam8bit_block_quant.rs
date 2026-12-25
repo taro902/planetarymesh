@@ -74,7 +74,7 @@ const fn round_clamp_u8(x: f32) -> u8 {
 
 #[must_use]
 const fn fast_det_sqrt_f32(x: f32) -> f32 {
-    if x <= 0.0 {
+    if !x.is_finite() || x <= 0.0 {
         return 0.0;
     }
     let bits = x.to_bits();
@@ -94,12 +94,16 @@ pub fn quantize_m_block(m_fp32: &[f32; ADAM8_BLOCK_SIZE], out_q: &mut [i8; ADAM8
     let mut i = 0;
     while i < ADAM8_BLOCK_SIZE {
         let a = f32::from_bits(f32_abs_bits(m_fp32[i]));
+        if !a.is_finite() {
+            out_q.fill(0);
+            return 0.0;
+        }
         if a > max_abs {
             max_abs = a;
         }
         i += 1;
     }
-    if max_abs == 0.0 {
+    if max_abs == 0.0 || !max_abs.is_finite() {
         out_q.fill(0);
         return 0.0;
     }
@@ -127,12 +131,16 @@ pub fn quantize_v_block(v_fp32: &[f32; ADAM8_BLOCK_SIZE], out_q: &mut [u8; ADAM8
     let mut i = 0;
     while i < ADAM8_BLOCK_SIZE {
         let v = ftz_canonical_f32(v_fp32[i]);
+        if !v.is_finite() {
+            out_q.fill(0);
+            return 0.0;
+        }
         if v > max_val {
             max_val = v;
         }
         i += 1;
     }
-    if max_val == 0.0 {
+    if max_val == 0.0 || !max_val.is_finite() {
         out_q.fill(0);
         return 0.0;
     }
@@ -176,6 +184,7 @@ pub fn adam8_step_block(
 
     let mut m_next = [0.0f32; ADAM8_BLOCK_SIZE];
     let mut v_next = [0.0f32; ADAM8_BLOCK_SIZE];
+    let mut w_next = [0.0f32; ADAM8_BLOCK_SIZE];
     let m_factor = state.m_scale / 127.0;
     let v_factor = state.v_scale / 255.0;
 
@@ -191,16 +200,24 @@ pub fn adam8_step_block(
 
         let m_n = ftz_canonical_f32(hp.beta1 * m_prev + (1.0 - hp.beta1) * g);
         let v_n = ftz_canonical_f32(hp.beta2 * v_prev + (1.0 - hp.beta2) * g * g);
+        if !m_n.is_finite() || !v_n.is_finite() {
+            return Err(Adam8Error::NonFiniteInput { index: i });
+        }
         m_next[i] = m_n;
         v_next[i] = v_n;
 
         let m_hat = m_n * hp.bias_corr1_inv;
         let v_hat_sqrt = fast_det_sqrt_f32(v_n) * hp.bias_corr2_sqrt_inv;
         let w_decayed = w * (1.0 - hp.lr * hp.weight_decay);
-        weights[i] = ftz_canonical_f32(w_decayed - hp.lr * (m_hat / (v_hat_sqrt + hp.eps)));
+        let next_w = ftz_canonical_f32(w_decayed - hp.lr * (m_hat / (v_hat_sqrt + hp.eps)));
+        if !next_w.is_finite() {
+            return Err(Adam8Error::NonFiniteInput { index: i });
+        }
+        w_next[i] = next_w;
         i += 1;
     }
 
+    weights.copy_from_slice(&w_next);
     state.m_scale = quantize_m_block(&m_next, &mut state.m_q8);
     state.v_scale = quantize_v_block(&v_next, &mut state.v_q8);
     Ok(())
@@ -229,5 +246,35 @@ mod tests {
         assert!(state.m_scale > 0.0 && state.v_scale > 0.0);
         assert_eq!(state.m_q8[0], 127);
         assert_eq!(state.v_q8[0], 255);
+    }
+
+    #[test]
+    fn adam8_rejects_overflow_and_zero_eps_nan_atomically() {
+        let mut weights = [1.0f32; ADAM8_BLOCK_SIZE];
+        let grads = [f32::MAX; ADAM8_BLOCK_SIZE];
+        let mut state = Adam8BlockState::zeroed();
+        let hp = Adam8HyperParams {
+            lr: 1e-2,
+            beta1: 0.9,
+            beta2: 0.999,
+            eps: 1e-8,
+            weight_decay: 0.0,
+            bias_corr1_inv: 10.0,
+            bias_corr2_sqrt_inv: 30.0,
+        };
+        assert_eq!(
+            adam8_step_block(&mut weights, &grads, &mut state, hp),
+            Err(Adam8Error::NonFiniteInput { index: 0 })
+        );
+        assert_eq!(weights[0], 1.0);
+        assert_eq!(state.v_scale, 0.0);
+
+        let zero_grads = [0.0f32; ADAM8_BLOCK_SIZE];
+        let zero_eps_hp = Adam8HyperParams { eps: 0.0, ..hp };
+        assert_eq!(
+            adam8_step_block(&mut weights, &zero_grads, &mut state, zero_eps_hp),
+            Err(Adam8Error::NonFiniteInput { index: 0 })
+        );
+        assert_eq!(weights[0], 1.0);
     }
 }

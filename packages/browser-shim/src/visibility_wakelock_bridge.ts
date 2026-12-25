@@ -80,10 +80,16 @@ export class VisibilityWakeLockBridge {
     }
     try {
       const s = await nav.wakeLock.request("screen");
+      if (this.hidden || (typeof document !== "undefined" && this.boundHandler === null)) {
+        void s.release().catch(() => undefined);
+        return false;
+      }
       this.sentinel = s;
       s.addEventListener?.("release", () => {
-        this.sentinel = null;
-        this.notify();
+        if (this.sentinel === s) {
+          this.sentinel = null;
+          this.notify();
+        }
       });
       this.notify();
       return true;
@@ -106,7 +112,7 @@ export class VisibilityWakeLockBridge {
 
   private notify(): void {
     const snap = this.getState();
-    for (const fn of this.listeners) {
+    for (const fn of [...this.listeners]) {
       fn(snap);
     }
   }

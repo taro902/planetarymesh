@@ -73,7 +73,7 @@ impl Fp61Ext2 {
 }
 
 pub const fn fp61_add(a: u64, b: u64) -> u64 {
-    let s = a + b;
+    let s = (a % P61) + (b % P61);
     let folded = (s & P61) + (s >> 61);
     if folded >= P61 {
         folded - P61
@@ -476,5 +476,12 @@ mod tests {
             }
         }
         Ok(())
+    }
+
+    #[test]
+    fn fp61_add_handles_non_canonical_u64_max() {
+        assert_eq!(fp61_add(u64::MAX, 1), 8);
+        assert_eq!(fp61_add(u64::MAX, u64::MAX), 14);
+        assert_eq!(fp61_add(P61, P61), 0);
     }
 }

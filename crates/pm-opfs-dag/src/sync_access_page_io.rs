@@ -154,7 +154,10 @@ impl<B: SyncPageBackend> SyncPageIoManager<B> {
         root_dag_digest: [u8; BLAKE3_DIGEST_BYTES],
         total_chunks: u64,
     ) -> Result<PageSuperblock, PageIoError> {
-        let next_gen = self.committed_generation.saturating_add(1);
+        let next_gen = self
+            .committed_generation
+            .checked_add(1)
+            .ok_or(PageIoError::BackendFailure)?;
         let sb = PageSuperblock::new(next_gen, root_dag_digest, total_chunks);
         let slot_page = if (next_gen & 1) == 1 {
             SUPERBLOCK_SLOT_A_PAGE
@@ -177,7 +180,26 @@ impl<B: SyncPageBackend> SyncPageIoManager<B> {
         if leaf_data.len() != OPFS_LEAF_BYTES {
             return Err(PageIoError::MisalignedLength(leaf_data.len()));
         }
-        let start_page = FIRST_DATA_PAGE + leaf_index.saturating_mul(OPFS_LEAF_PAGES as u64);
+        let capacity_pages = self.backend.capacity_pages();
+        let start_page = leaf_index
+            .checked_mul(OPFS_LEAF_PAGES as u64)
+            .and_then(|off| FIRST_DATA_PAGE.checked_add(off))
+            .ok_or(PageIoError::OutOfBoundsPage {
+                page_index: u64::MAX,
+                capacity_pages,
+            })?;
+        let end_page = start_page
+            .checked_add((OPFS_LEAF_PAGES - 1) as u64)
+            .ok_or(PageIoError::OutOfBoundsPage {
+                page_index: u64::MAX,
+                capacity_pages,
+            })?;
+        if end_page >= capacity_pages {
+            return Err(PageIoError::OutOfBoundsPage {
+                page_index: end_page,
+                capacity_pages,
+            });
+        }
         let mut p = 0usize;
         while p < OPFS_LEAF_PAGES {
             let mut page_buf = [0u8; OPFS_PAGE_BYTES];
@@ -198,7 +220,26 @@ impl<B: SyncPageBackend> SyncPageIoManager<B> {
         if leaf_out.len() != OPFS_LEAF_BYTES {
             return Err(PageIoError::MisalignedLength(leaf_out.len()));
         }
-        let start_page = FIRST_DATA_PAGE + leaf_index.saturating_mul(OPFS_LEAF_PAGES as u64);
+        let capacity_pages = self.backend.capacity_pages();
+        let start_page = leaf_index
+            .checked_mul(OPFS_LEAF_PAGES as u64)
+            .and_then(|off| FIRST_DATA_PAGE.checked_add(off))
+            .ok_or(PageIoError::OutOfBoundsPage {
+                page_index: u64::MAX,
+                capacity_pages,
+            })?;
+        let end_page = start_page
+            .checked_add((OPFS_LEAF_PAGES - 1) as u64)
+            .ok_or(PageIoError::OutOfBoundsPage {
+                page_index: u64::MAX,
+                capacity_pages,
+            })?;
+        if end_page >= capacity_pages {
+            return Err(PageIoError::OutOfBoundsPage {
+                page_index: end_page,
+                capacity_pages,
+            });
+        }
         let mut p = 0usize;
         while p < OPFS_LEAF_PAGES {
             let mut page_buf = [0u8; OPFS_PAGE_BYTES];

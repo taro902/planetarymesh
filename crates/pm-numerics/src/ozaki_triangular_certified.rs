@@ -153,8 +153,13 @@ pub fn certified_triangular_dot(
     max_allowed_error_units: u128,
 ) -> Option<CertifiedPruneVerdict> {
     let k = a.slices[0].len();
-    if k == 0 || k != b.slices[0].len() || k > OZAKI_TILE_K {
+    if k == 0 || k > OZAKI_TILE_K {
         return None;
+    }
+    for s in 0..OZAKI_SLICES {
+        if a.slices[s].len() != k || b.slices[s].len() != k {
+            return None;
+        }
     }
     let cut_limit = cut as usize;
     let mut dot_mantissa = 0i128;
@@ -162,7 +167,7 @@ pub fn certified_triangular_dot(
     let mut products_executed = 0usize;
     let mut products_pruned = 0usize;
 
-    let min_exp = (a.anchor_exp - 24) + (b.anchor_exp - 24);
+    let min_exp = a.anchor_exp.checked_sub(24)?.checked_add(b.anchor_exp.checked_sub(24)?)?;
 
     for i in 0..OZAKI_SLICES {
         let shift_i = ((OZAKI_SLICES - 1 - i) as i32) * OZAKI_BITS_PER_SLICE;

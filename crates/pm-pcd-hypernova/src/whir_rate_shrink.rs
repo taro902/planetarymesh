@@ -137,14 +137,27 @@ impl WhirRateShrinkProof {
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, PcdError> {
+        let num_rounds = self.roots.len();
+        if !(2..=3).contains(&num_rounds)
+            || self.pow_nonces.len() != num_rounds
+            || self.compressed_rounds.len() + 1 != num_rounds
+            || self.merkle_proofs.len() != num_rounds
+            || self.round0_cosets.len() > u8::MAX as usize
+            || self
+                .compressed_rounds
+                .iter()
+                .any(|cr| cr.len() > u8::MAX as usize)
+        {
+            return Err(PcdError::InvalidProofEncoding);
+        }
         let mut out = Vec::with_capacity(24_000);
         out.push(self.nu as u8);
         out.push(self.pow_bits);
-        out.push(self.roots.len() as u8);
+        out.push(num_rounds as u8);
         out.push(self.round0_cosets.len() as u8);
 
         let mut r = 0usize;
-        while r < self.roots.len() {
+        while r < num_rounds {
             out.extend_from_slice(&self.roots[r]);
             out.extend_from_slice(&self.pow_nonces[r].to_be_bytes());
             r += 1;

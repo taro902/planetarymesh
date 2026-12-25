@@ -72,13 +72,20 @@ impl HmmTwoStateThrottleFilter {
 
     #[must_use]
     pub fn observe_cadence(&mut self, observed_us: f32, baseline_tbase_us: f32) -> HmmThrottleOutput {
+        if !observed_us.is_finite() || !baseline_tbase_us.is_finite() {
+            return HmmThrottleOutput {
+                state: self.classified_state,
+                prob_throttled: self.prob_throttled,
+                observed_ratio: 1.0,
+            };
+        }
         let base = if baseline_tbase_us < 1.0 {
             1.0
         } else {
             baseline_tbase_us
         };
         let raw_ratio = ftz_canonical_f32(observed_us / base);
-        let ratio = if raw_ratio < 0.5 {
+        let ratio = if !raw_ratio.is_finite() || raw_ratio < 0.5 {
             0.5
         } else if raw_ratio > 4.0 {
             4.0
@@ -149,5 +156,8 @@ mod tests {
             let _ = hmm.observe_cadence(1_000.0, 1_000.0);
         }
         assert_eq!(hmm.state(), ThermalHiddenState::Nominal);
+        let nan_out = hmm.observe_cadence(f32::NAN, 1_000.0);
+        assert!(nan_out.prob_throttled.is_finite());
+        assert!(nan_out.observed_ratio.is_finite());
     }
 }

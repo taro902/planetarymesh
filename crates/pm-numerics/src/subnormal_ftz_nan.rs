@@ -112,7 +112,14 @@ pub const fn dyadic_u128_to_f32(neg: bool, mag: u128, exp2: i32) -> f32 {
         return f32::from_bits(CANONICAL_ZERO_BITS);
     }
     let bit_len = 128u32 - mag.leading_zeros();
-    let mut exp = exp2 + (bit_len as i32) - 1;
+    let exp_i64 = (exp2 as i64) + (bit_len as i64) - 1;
+    if exp_i64 > 127 {
+        return f32::from_bits(if neg { NEG_INF_BITS } else { POS_INF_BITS });
+    }
+    if exp_i64 < -126 {
+        return f32::from_bits(CANONICAL_ZERO_BITS);
+    }
+    let mut exp = exp_i64 as i32;
     let mut mant: u32 = if bit_len > F32_SIGNIFICAND_BITS {
         let shift = bit_len - F32_SIGNIFICAND_BITS;
         let q = (mag >> shift) as u32;

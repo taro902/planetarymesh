@@ -110,12 +110,18 @@ impl DedupMerkleMultiProof {
     }
 
     pub fn decode_from(inp: &[u8], cursor: &mut usize) -> Result<Self, PcdError> {
-        if *cursor + 2 > inp.len() {
+        if cursor.checked_add(2).is_none_or(|end| end > inp.len()) {
             return Err(PcdError::InvalidProofEncoding);
         }
         let count = u16::from_be_bytes([inp[*cursor], inp[*cursor + 1]]) as usize;
         *cursor += 2;
-        if *cursor + count * 32 > inp.len() {
+        let bytes_needed = count
+            .checked_mul(32)
+            .ok_or(PcdError::InvalidProofEncoding)?;
+        if cursor
+            .checked_add(bytes_needed)
+            .is_none_or(|end| end > inp.len())
+        {
             return Err(PcdError::InvalidProofEncoding);
         }
         let mut sibling_hashes = Vec::with_capacity(count);

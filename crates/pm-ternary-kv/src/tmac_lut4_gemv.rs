@@ -25,32 +25,32 @@ impl TmacLut4 {
         let a2 = act[2];
         let a3 = act[3];
 
-        let t1 = [-a0, 0, a0];
+        let t1 = [a0.wrapping_neg(), 0, a0];
 
         let mut t2 = [0i32; 9];
         let mut i = 0usize;
         while i < 3 {
-            t2[i] = t1[i] - a1;
+            t2[i] = t1[i].wrapping_sub(a1);
             t2[3 + i] = t1[i];
-            t2[6 + i] = t1[i] + a1;
+            t2[6 + i] = t1[i].wrapping_add(a1);
             i += 1;
         }
 
         let mut t3 = [0i32; 27];
         let mut j = 0usize;
         while j < 9 {
-            t3[j] = t2[j] - a2;
+            t3[j] = t2[j].wrapping_sub(a2);
             t3[9 + j] = t2[j];
-            t3[18 + j] = t2[j] + a2;
+            t3[18 + j] = t2[j].wrapping_add(a2);
             j += 1;
         }
 
         let mut entries = [0i32; LUT4_ENTRIES];
         let mut k = 0usize;
         while k < 27 {
-            entries[k] = t3[k] - a3;
+            entries[k] = t3[k].wrapping_sub(a3);
             entries[27 + k] = t3[k];
-            entries[54 + k] = t3[k] + a3;
+            entries[54 + k] = t3[k].wrapping_add(a3);
             k += 1;
         }
 
@@ -144,7 +144,10 @@ pub fn tmac_lut4_gemv_i32(
         return Err(TernaryKvError::InvalidDimension);
     }
     let groups = cols / LUT4_GROUP_SIZE;
-    if weight_lut_indices.len() != rows * groups || activations.len() != cols {
+    let expected_weights = rows
+        .checked_mul(groups)
+        .ok_or(TernaryKvError::InvalidDimension)?;
+    if weight_lut_indices.len() != expected_weights || activations.len() != cols {
         return Err(TernaryKvError::InvalidDimension);
     }
     let act_luts = build_activation_luts(activations)?;
@@ -168,7 +171,7 @@ pub fn reference_ternary_dot_i32(
     let mut acc = 0i32;
     let mut i = 0usize;
     while i < weights.len() {
-        let prod = (weights[i].to_i8() as i32) * activations[i];
+        let prod = (weights[i].to_i8() as i32).wrapping_mul(activations[i]);
         acc = acc.wrapping_add(prod);
         i += 1;
     }
@@ -246,5 +249,17 @@ mod tests {
         }
         let got = tmac_lut4_gemv_i32(rows, cols, &all_lut_indices, &activations)?;
         ensure(got == ref_out)
+    }
+
+    #[test]
+    fn test_tmac_lut4_handles_extreme_i32_and_huge_rows() -> Result<(), TernaryKvError> {
+        let act = [i32::MIN, i32::MAX, -1, 1];
+        let lut = TmacLut4::build_add_sub_only(act);
+        let w = [Trit::Neg, Trit::Pos, Trit::Neg, Trit::Pos];
+        let idx = encode_4trit_lut_index(w);
+        ensure(lut.lookup(idx)? == reference_ternary_dot_i32(&w, &act)?)?;
+        ensure(
+            tmac_lut4_gemv_i32(usize::MAX, 8, &[], &[0; 8]) == Err(TernaryKvError::InvalidDimension)
+        )
     }
 }

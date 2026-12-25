@@ -56,7 +56,8 @@ export class WebRtcUnreliableChannel {
   }
 
   public updateBdpBytes(bdpBytes: number): void {
-    const halfBdp = Math.floor(bdpBytes / 2);
+    const safeBdp = Number.isFinite(bdpBytes) ? Math.max(0, bdpBytes) : 0;
+    const halfBdp = Math.floor(safeBdp / 2);
     const capped = Math.min(DCSCTP_MAX_BUFFER_BYTES, halfBdp);
     this.effectiveCapBytes = Math.max(DCSCTP_LOW_THRESHOLD_BYTES, capped);
     this.dc.bufferedAmountLowThreshold = Math.min(DCSCTP_LOW_THRESHOLD_BYTES, this.effectiveCapBytes);
@@ -107,6 +108,10 @@ export class WebRtcUnreliableChannel {
   }
 
   public close(): void {
+    this.dc.onmessage = null;
+    this.dc.onbufferedamountlow = null;
+    this.onPacketCb = null;
+    this.onDrainCb = null;
     this.dc.close();
   }
 }

@@ -50,14 +50,17 @@ export async function generateNonExtractableIdentity(): Promise<NonExtractableId
   }
 }
 
+function toPlainBuffer(src: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(new ArrayBuffer(src.byteLength));
+  copy.set(src);
+  return copy.buffer;
+}
+
 export async function signWithNonExtractableKey(
   identity: NonExtractableIdentity,
   message: Uint8Array,
 ): Promise<Uint8Array> {
-  const buf = message.buffer.slice(
-    message.byteOffset,
-    message.byteOffset + message.byteLength,
-  ) as ArrayBuffer;
+  const buf = toPlainBuffer(message);
   const alg: AlgorithmIdentifier | EcdsaParams =
     identity.algorithm === "Ed25519"
       ? { name: "Ed25519" }
@@ -71,14 +74,8 @@ export async function verifyWithIdentityPublicKey(
   message: Uint8Array,
   signature: Uint8Array,
 ): Promise<boolean> {
-  const msgBuf = message.buffer.slice(
-    message.byteOffset,
-    message.byteOffset + message.byteLength,
-  ) as ArrayBuffer;
-  const sigBuf = signature.buffer.slice(
-    signature.byteOffset,
-    signature.byteOffset + signature.byteLength,
-  ) as ArrayBuffer;
+  const msgBuf = toPlainBuffer(message);
+  const sigBuf = toPlainBuffer(signature);
   const alg: AlgorithmIdentifier | EcdsaParams =
     identity.algorithm === "Ed25519"
       ? { name: "Ed25519" }

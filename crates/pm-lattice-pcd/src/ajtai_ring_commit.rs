@@ -172,6 +172,16 @@ impl AjtaiWitness {
         if x.polys.len() != AJTAI_COLS || y.polys.len() != AJTAI_COLS {
             return Err(LatticePcdError::InvalidDecomposition);
         }
+        for p in &x.polys {
+            if !p.is_canonical() {
+                return Err(LatticePcdError::NonCanonicalCoeff);
+            }
+        }
+        for p in &y.polys {
+            if !p.is_canonical() {
+                return Err(LatticePcdError::NonCanonicalCoeff);
+            }
+        }
         let mut polys = Vec::with_capacity(AJTAI_COLS);
         for c in 0..AJTAI_COLS {
             let ax = ring_scale(&x.polys[c], a);
@@ -442,6 +452,13 @@ mod tests {
         assert_eq!(
             check_norm_bound(&big_w, 15),
             Err(LatticePcdError::NormBoundExceeded)
+        );
+
+        let mut bad_w = zero_witness();
+        bad_w.polys[0].coeffs[0] = u16::MAX;
+        assert_eq!(
+            AjtaiWitness::linear_comb(1, &bad_w, 1, &zero_witness()),
+            Err(LatticePcdError::NonCanonicalCoeff)
         );
         Ok(())
     }

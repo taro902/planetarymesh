@@ -61,6 +61,7 @@ fn main(
             workgroupBarrier();
 
             let score: f32 = dot_smem[0u] * inv_sqrt_d;
+            workgroupBarrier();
             let new_max: f32 = max(running_max, score);
             let exp_old: f32 = exp(running_max - new_max);
             let exp_cur: f32 = exp(score - new_max);

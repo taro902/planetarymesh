@@ -135,7 +135,8 @@ impl GpuFrameBudgetPid {
             ((self.scale_f32 * (GPU_SCALE_ONE_Q12 as f32)) as u16).clamp(GPU_MIN_SCALE_Q12, GPU_SCALE_ONE_Q12);
         let final_scale_q12 = pid_scale_q12.min(cap_scale_q12).max(GPU_MIN_SCALE_Q12);
 
-        let target_w = (((raw_w * (final_scale_q12 as u64)) >> 12) as u32).max(160);
+        let target_w = (((raw_w * (final_scale_q12 as u64)) >> 12).min(u32::MAX as u64) as u32)
+            .max(160);
         let target_h = (((raw_h * (final_scale_q12 as u64)) >> 12) as u32)
             .min(GPU_MAX_HEIGHT_PX)
             .max(90);
@@ -184,5 +185,13 @@ mod tests {
         assert!(last.lod_level >= 1);
         assert!(last.resolution_scale_q12 < GPU_SCALE_ONE_Q12);
         assert!(last.max_visible_arcs < GPU_BASE_MAX_ARCS);
+    }
+
+    #[test]
+    fn gpu_pid_saturates_extreme_width_without_wrapping() {
+        let mut pid = GpuFrameBudgetPid::new();
+        let dir = pid.update(false, 250, u32::MAX, 100, GPU_MAX_DPR_Q8);
+        assert!(dir.should_render);
+        assert_eq!(dir.target_width_px, u32::MAX);
     }
 }

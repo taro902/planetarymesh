@@ -18,7 +18,7 @@ export interface LensDefinition {
   readonly swatches: ReadonlyArray<LegendSwatch>;
 }
 
-const PAL = ["#b8bb26", "#83a598", "#8ec07c", "#d3869b", "#fabd2f", "#fb4934"] as const;
+const PAL = ["#28b463", "#5e50d6", "#3aa889", "#9b72cf", "#f2c94c", "#e86a42"] as const;
 const LK: readonly LegendSwatch["labelKey"][] = ["legendHonest", "legendQuorum", "legendMoe", "legendMpc", "legendHedged", "legendByzantine"];
 const SPEC: readonly (readonly number[])[] = [[0, 1, 2, 5], [1, 0, 5], [2, 4, 5], [3, 0, 5], [0, 4, 5]];
 

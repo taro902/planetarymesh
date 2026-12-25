@@ -1,8 +1,16 @@
 -Q . PlanetaryMeshCrypto
+AjtaiModuleHomomorphism.v
+DualLpnPcgTriples.v
 FieldMersenne61.v
 FieldMersenne61Ext2.v
 FieldGF256Simd.v
+Fp61Limb32GpuNtt.v
+FssDcfSplineCorrectness.v
 Curve25519ConstantTime.v
+MlDsa65NttBounds.v
+MlKem768NttCorrectness.v
+ReplicatedSecretSharingMpc.v
 Ristretto255Ecvrf.v
 FrostRistretto255.v
+ZeroSpecGapRefinement.v
 ExtractionToLlvmIr.v

@@ -103,12 +103,13 @@ export class WebGpuDeviceBridge {
     });
     this.device = device;
 
-    void device.lost.then((info) => {
+    void device.lost?.then((info) => {
+      if (this.device !== device) return;
       this.device = null;
-      for (const fn of this.lostListeners) {
+      for (const fn of [...this.lostListeners]) {
         fn(info.reason);
       }
-    });
+    }, () => undefined);
 
     let oomPassed = false;
     try {

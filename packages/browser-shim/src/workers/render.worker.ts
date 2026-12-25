@@ -21,6 +21,7 @@ const gpuBridge = new WebGpuDeviceBridge();
 let sabHandle: SabBootstrapHandle | null = null;
 let renderLoop: OffscreenCanvasRenderLoop | null = null;
 let unsubLost: (() => void) | null = null;
+let initGen = 0;
 
 function readHeartbeatWord(handle: SabBootstrapHandle): number {
   const raw =
@@ -33,6 +34,7 @@ function readHeartbeatWord(handle: SabBootstrapHandle): number {
 self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
   const msg = ev.data;
   if (msg.type === "pm_init") {
+    const gen = ++initGen;
     const init = msg as WorkerInitPayload;
     sabHandle = attachExistingSab(init.sab);
     void (async () => {
@@ -47,6 +49,10 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
       }
       try {
         const snap = await gpuBridge.initialize("low-power");
+        if (gen !== initGen) {
+          gpuBridge.destroy();
+          return;
+        }
         if (unsubLost !== null) {
           unsubLost();
         }
@@ -93,11 +99,13 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
           hasTimestampQuery: snap.hasTimestampQuery,
         });
       } catch {
-        self.postMessage({
-          type: "pm_render_ready",
-          headless: true,
-          backendMode: "fallback_headless",
-        });
+        if (gen === initGen) {
+          self.postMessage({
+            type: "pm_render_ready",
+            headless: true,
+            backendMode: "fallback_headless",
+          });
+        }
       }
     })();
     return;
@@ -118,6 +126,7 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | RenderCommand>) => {
   }
 
   if (msg.type === "pm_stop") {
+    initGen += 1;
     if (unsubLost !== null) {
       unsubLost();
       unsubLost = null;

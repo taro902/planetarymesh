@@ -4,7 +4,7 @@ use pm_telemetry_lockfree::{
     encode_lat_lon_deg_to_oct_uv,
 };
 
-use crate::SpinLock;
+use crate::{SpinLock, check_ptr_range};
 
 pub struct RenderWorkerRuntime {
     pub pid: GpuFrameBudgetPid,
@@ -49,9 +49,9 @@ pub unsafe extern "C" fn pm_render_acquire_plane(
     let Ok(acq) = consumer.acquire_latest_plane() else {
         return u32::MAX;
     };
-    if !out_epoch.is_null() {
+    if check_ptr_range(out_epoch.addr(), core::mem::size_of::<u32>()) {
         unsafe {
-            *out_epoch = acq.epoch_seq;
+            out_epoch.write_unaligned(acq.epoch_seq);
         }
     }
     let plane_u32 = acq.read_plane.as_u32();
@@ -68,7 +68,7 @@ pub unsafe extern "C" fn pm_render_step_frame_pid(
     dpr_q8: u16,
     out_directive_u32x6: *mut u32,
 ) -> u32 {
-    if out_directive_u32x6.is_null() {
+    if !check_ptr_range(out_directive_u32x6.addr(), 6 * core::mem::size_of::<u32>()) {
         return 0;
     }
     let mut rt = RENDER_RT.lock();
@@ -79,13 +79,21 @@ pub unsafe extern "C" fn pm_render_step_frame_pid(
         css_h,
         dpr_q8,
     );
-    let out = unsafe { core::slice::from_raw_parts_mut(out_directive_u32x6, 6) };
-    out[0] = if dir.should_render { 1 } else { 0 };
-    out[1] = dir.budget_us;
-    out[2] = dir.target_width_px;
-    out[3] = dir.target_height_px;
-    out[4] = (dir.resolution_scale_q12 as u32) | ((dir.lod_level as u32) << 16);
-    out[5] = dir.max_visible_arcs;
+    let words = [
+        if dir.should_render { 1 } else { 0 },
+        dir.budget_us,
+        dir.target_width_px,
+        dir.target_height_px,
+        (dir.resolution_scale_q12 as u32) | ((dir.lod_level as u32) << 16),
+        dir.max_visible_arcs,
+    ];
+    let mut i = 0usize;
+    while i < 6 {
+        unsafe {
+            out_directive_u32x6.add(i).write_unaligned(words[i]);
+        }
+        i += 1;
+    }
     1
 }
 
@@ -118,7 +126,7 @@ pub unsafe extern "C" fn pm_render_histogram_resolve_map(
     slot: u32,
     raw_summary_256_ptr: *const u8,
 ) -> u32 {
-    if raw_summary_256_ptr.is_null() {
+    if !check_ptr_range(raw_summary_256_ptr.addr(), 256) {
         return 0;
     }
     let slice = unsafe { core::slice::from_raw_parts(raw_summary_256_ptr, 256) };
@@ -160,5 +168,14 @@ mod tests {
 
         let oct = pm_render_pack_oct_lat_lon(-6.2088, 106.8456);
         assert_ne!(oct, 0);
+    }
+
+    #[test]
+    fn render_entry_handles_unaligned_directive_pointer() {
+        let mut buf = [0u8; 32];
+        let ptr = unsafe { buf.as_mut_ptr().add(1).cast::<u32>() };
+        assert_eq!(unsafe { pm_render_step_frame_pid(0, 250, 1_920, 1_080, 256, ptr) }, 1);
+        let should_render = unsafe { ptr.read_unaligned() };
+        assert_eq!(should_render, 1);
     }
 }

@@ -403,6 +403,9 @@ pub struct MerkleCapTree {
 
 impl MerkleCapTree {
     pub fn build(cosets: &[[Fp61Ext2; 4]], auth_len: usize) -> Result<Self, IvcError> {
+        if auth_len >= usize::BITS as usize {
+            return Err(IvcError::InvalidCapLength);
+        }
         let expected_leaves = MERKLE_CAP_LEN
             .checked_shl(auth_len as u32)
             .ok_or(IvcError::InvalidCapLength)?;
@@ -432,6 +435,9 @@ impl MerkleCapTree {
     }
 
     pub fn open_path(&self, leaf_idx: usize) -> Vec<[u8; 32]> {
+        if leaf_idx >= self.levels[0].len() {
+            return Vec::new();
+        }
         let mut path = Vec::with_capacity(self.auth_len);
         let mut idx = leaf_idx;
         for level in 0..self.auth_len {

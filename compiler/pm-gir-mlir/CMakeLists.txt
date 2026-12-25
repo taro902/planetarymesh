@@ -46,6 +46,10 @@ set(LLVM_TARGET_DEFINITIONS include/PmGir/Transforms/Passes.td)
 mlir_tablegen(include/PmGir/Transforms/Passes.h.inc -gen-pass-decls -name PmGir)
 add_public_tablegen_target(PmGirPassesIncGen)
 
+set(LLVM_TARGET_DEFINITIONS include/PmGir/Transforms/FuseMegakernelPass.td)
+mlir_tablegen(include/PmGir/Transforms/FuseMegakernelPass.h.inc -gen-pass-decls -name FuseMegakernel)
+add_public_tablegen_target(PmGirFuseMegakernelPassIncGen)
+
 add_mlir_dialect_library(PmGirIR
   lib/IR/PmGirDialect.cpp
   lib/IR/DeadlockStaticValidator.cpp
@@ -71,6 +75,7 @@ add_mlir_library(PmGirTransforms
   lib/Transforms/SplitKMultiPassLowerer.cpp
   lib/Transforms/MinamiOzakiIterativeLoweringPass.cpp
   lib/Transforms/EpilogueFusionPass.cpp
+  lib/Transforms/FuseMegakernelPass.cpp
   lib/Transforms/BlockedEllpackSparsePass.cpp
   lib/Transforms/WavefrontBvhCompactionPass.cpp
   lib/Transforms/VirtualPadTo64AlignmentPass.cpp
@@ -79,6 +84,7 @@ add_mlir_library(PmGirTransforms
 
   DEPENDS
   PmGirPassesIncGen
+  PmGirFuseMegakernelPassIncGen
 
   LINK_LIBS PUBLIC
   PmGirIR

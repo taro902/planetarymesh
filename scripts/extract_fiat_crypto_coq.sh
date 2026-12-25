@@ -19,6 +19,8 @@ if command -v coq_makefile >/dev/null 2>&1; then
 fi
 
 grep -q 'define i64 @pm_fiat_mersenne61_mul' "${FIAT_DIR}/fiat_mersenne61.ll"
+grep -q 'define void @pm_fiat_m61_ext2_mul' "${FIAT_DIR}/fiat_mersenne61_ext2.ll"
+grep -q 'define void @pm_fiat_m61_ext2_sqr' "${FIAT_DIR}/fiat_mersenne61_ext2.ll"
 grep -q 'define void @pm_fiat_gf256_mul_simd' "${FIAT_DIR}/fiat_gf256.ll"
 grep -q 'define void @pm_fiat_curve25519_fe51_carry' "${FIAT_DIR}/fiat_curve25519.ll"
 

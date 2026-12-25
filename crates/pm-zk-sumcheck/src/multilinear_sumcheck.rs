@@ -188,10 +188,19 @@ pub fn prove_matmul_sumcheck(
     n_log2: usize,
     transcript: &mut FiatShamirTranscript,
 ) -> Option<(Vec<Ext2>, Vec<Ext2>, Ext2, ProductSumcheckProof)> {
+    if m_log2 >= usize::BITS as usize
+        || k_log2 >= usize::BITS as usize
+        || n_log2 >= usize::BITS as usize
+    {
+        return None;
+    }
     let m = 1usize.checked_shl(m_log2 as u32)?;
     let k = 1usize.checked_shl(k_log2 as u32)?;
     let n = 1usize.checked_shl(n_log2 as u32)?;
-    if mat_a.len() != m * k || mat_b.len() != k * n || mat_c.len() != m * n {
+    if mat_a.len() != m.checked_mul(k)?
+        || mat_b.len() != k.checked_mul(n)?
+        || mat_c.len() != m.checked_mul(n)?
+    {
         return None;
     }
     let mut r_x = Vec::with_capacity(m_log2);
@@ -250,6 +259,12 @@ pub fn verify_matmul_sumcheck(
     proof: &ProductSumcheckProof,
     transcript: &mut FiatShamirTranscript,
 ) -> bool {
+    if m_log2 >= usize::BITS as usize
+        || k_log2 >= usize::BITS as usize
+        || n_log2 >= usize::BITS as usize
+    {
+        return false;
+    }
     let Some(m) = 1usize.checked_shl(m_log2 as u32) else {
         return false;
     };
@@ -259,7 +274,11 @@ pub fn verify_matmul_sumcheck(
     let Some(n) = 1usize.checked_shl(n_log2 as u32) else {
         return false;
     };
-    if mat_a.len() != m * k || mat_b.len() != k * n || mat_c.len() != m * n {
+    let (Some(mk), Some(kn), Some(mn)) = (m.checked_mul(k), k.checked_mul(n), m.checked_mul(n))
+    else {
+        return false;
+    };
+    if mat_a.len() != mk || mat_b.len() != kn || mat_c.len() != mn {
         return false;
     }
     let mut r_x = Vec::with_capacity(m_log2);
@@ -322,7 +341,7 @@ pub fn prove_gkr_hadamard_layer(
     if n == 0 || n != right_inputs.len() || !n.is_power_of_two() {
         return None;
     }
-    if (1usize << r_out.len()) != n {
+    if r_out.len() >= usize::BITS as usize || 1usize.checked_shl(r_out.len() as u32) != Some(n) {
         return None;
     }
     let eq_w = eq_basis_evals(r_out);

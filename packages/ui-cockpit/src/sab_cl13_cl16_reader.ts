@@ -45,47 +45,23 @@ const F14 = "nu|kAry|degCcs|powBits|dagDepth|coveredLeavesLo|proofBytes|dedupMer
 const F15 = "tritsPerByte|lut4Entries|kvBlockTokens|totalKvBlocks|allocatedKvBlocks|activeSequences|weightReductionX100|kvReductionX100|subgroupsEnabled|activeBarriers|activeShmemElems|aliasingChecksPassed".split("|");
 const F16 = "mlkemHandshakesOk|ratchetEpochs|sphinxHops|sphinxPacketsPeeled|sphinxMacRejects|fecK|fecN|fecBurstRecoveries|wifiPathRx|cellular5gPathRx".split("|");
 const SPEC: readonly [number, number, readonly string[], number, number][] = [
-  [CL13_WORD_OFFSET, CL13_MAGIC, F13, 9, 10],
-  [CL14_WORD_OFFSET, CL14_MAGIC, F14, -1, -1],
-  [CL15_WORD_OFFSET, CL15_MAGIC, F15, -1, 8],
-  [CL16_WORD_OFFSET, CL16_MAGIC, F16, -1, -1],
+  [416, CL13_MAGIC, F13, 9, 10], [448, CL14_MAGIC, F14, -1, -1], [480, CL15_MAGIC, F15, -1, 8], [512, CL16_MAGIC, F16, -1, -1],
 ];
-
 export class SabCl13Cl16Reader {
-  private readonly sabI32: Int32Array;
-  private readonly atomic: boolean;
-  private readonly blks: Record<string, number | boolean>[];
-  private readonly state: Cl13ToCl16Snapshot;
-
+  private readonly a: Int32Array; private readonly at: boolean; private readonly bl: Record<string, number | boolean>[]; private readonly st: Cl13ToCl16Snapshot;
   public constructor(sab: SharedArrayBuffer | ArrayBuffer) {
-    if (sab.byteLength < (CL16_WORD_OFFSET + 32) * 4) throw new RangeError("SAB buffer too small for CL13-CL16 telemetry");
-    this.sabI32 = new Int32Array(sab);
-    this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
-    this.blks = SPEC.map(([, , ks, sg, bl]) => {
-      const o: Record<string, number | boolean> = { valid: false, magic: 0, version: 0 };
-      for (let i = 0; i < ks.length; i += 1) o[ks[i]] = i === bl ? false : i === sg ? -1 : 0;
-      return o;
-    });
-    this.state = {
-      cl13: this.blks[0] as unknown as Cl13PcgMpcTelemetry,
-      cl14: this.blks[1] as unknown as Cl14WhirPcdTelemetry,
-      cl15: this.blks[2] as unknown as Cl15TernaryKvTelemetry,
-      cl16: this.blks[3] as unknown as Cl16PqOnionTelemetry,
-    };
+    if (sab.byteLength < 2176) throw new RangeError("SAB too small CL13-16");
+    this.a = new Int32Array(sab); this.at = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
+    const bl = this.bl = SPEC.map(([, , ks, sg, b]) => { const o: Record<string, number | boolean> = { valid: false, magic: 0, version: 0 }; for (let i = 0; i < ks.length; i++) o[ks[i]] = i === b ? false : i === sg ? -1 : 0; return o; });
+    this.st = { cl13: bl[0], cl14: bl[1], cl15: bl[2], cl16: bl[3] } as unknown as Cl13ToCl16Snapshot;
   }
-
-  private ld(i: number): number { return this.atomic ? Atomics.load(this.sabI32, i) : this.sabI32[i]; }
-
+  private ld(i: number): number { return this.at ? Atomics.load(this.a, i) : this.a[i]; }
   public pollZeroAlloc(): Cl13ToCl16Snapshot {
-    for (let k = 0; k < 4; k += 1) {
-      const [b, mg, ks, sg, bl] = SPEC[k], dst = this.blks[k];
-      const magic = this.ld(b) >>> 0, ver = this.ld(b + 1) >>> 0;
-      dst.magic = magic; dst.version = ver; dst.valid = magic === mg && ver === CL_VERSION_1;
-      for (let i = 0; i < ks.length; i += 1) {
-        const v = this.ld(b + 2 + i);
-        dst[ks[i]] = i === bl ? v !== 0 : i === sg ? v : v >>> 0;
-      }
+    for (let k = 0; k < 4; k++) {
+      const [b, mg, ks, sg, bl] = SPEC[k], d = this.bl[k], m = this.ld(b) >>> 0, v = this.ld(b + 1) >>> 0;
+      d.magic = m; d.version = v; d.valid = m === mg && v === 1;
+      for (let i = 0; i < ks.length; i++) { const x = this.ld(b + 2 + i); d[ks[i]] = i === bl ? x !== 0 : i === sg ? x : x >>> 0; }
     }
-    return this.state;
+    return this.st;
   }
 }

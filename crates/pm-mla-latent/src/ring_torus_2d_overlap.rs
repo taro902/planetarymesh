@@ -94,7 +94,8 @@ pub fn compute_overlap_schedule(
     let headroom_x100 = if t_comm_us == 0 {
         u64::MAX
     } else {
-        ((u128::from(t_comp_us) * 100u128) / u128::from(t_comm_us)) as u64
+        let scaled = (u128::from(t_comp_us) * 100u128) / u128::from(t_comm_us);
+        u64::try_from(scaled).unwrap_or(u64::MAX)
     };
     Ok(OverlapSchedule {
         block_bytes,
@@ -279,6 +280,15 @@ mod tests {
         assert_eq!(seq, 99);
         assert_eq!(dec_hdr, hdr);
         assert_eq!(dec_data, &data);
+        Ok(())
+    }
+
+    #[test]
+    fn verify_overlap_headroom_saturates_instead_of_truncating() -> Result<(), MlaLatentError> {
+        let sched = compute_overlap_schedule(0, 1_000_000, 1, u64::MAX)?;
+        assert_eq!(sched.t_comm_us, 1);
+        assert_eq!(sched.headroom_x100, u64::MAX);
+        assert!(sched.fully_overlapped);
         Ok(())
     }
 }

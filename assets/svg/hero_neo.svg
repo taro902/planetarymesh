@@ -29,11 +29,11 @@
 
   <rect x="304" y="342" width="206" height="40" rx="8" fill="#111114"/>
   <rect x="300" y="338" width="206" height="40" rx="8" fill="#E5E1FF" stroke="#111114" stroke-width="2.5"/>
-  <text x="403" y="362" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="700" fill="#111114">46 WGSL · 46 Chaos FMEA</text>
+  <text x="403" y="362" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="700" fill="#111114">5.1 MiB SAB · 46 FMEA</text>
 
   <rect x="524" y="342" width="222" height="40" rx="8" fill="#111114"/>
   <rect x="520" y="338" width="222" height="40" rx="8" fill="#2ED573" stroke="#111114" stroke-width="2.5"/>
-  <text x="631" y="362" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="700" fill="#111114">132 proofs · 29.7 KB WASM</text>
+  <text x="631" y="362" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="700" fill="#111114">30.2 KB WASM · 46 WGSL</text>
 
   <circle cx="976" cy="218" r="154" fill="#111114"/>
   <circle cx="968" cy="210" r="154" fill="#FFD43B" stroke="#111114" stroke-width="3.5"/>
@@ -139,8 +139,8 @@
   <rect x="278" y="464" width="90" height="28" rx="6" fill="#FFFFFF" stroke="#111114" stroke-width="2"/>
   <text x="323" y="482" text-anchor="middle" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="10.5" font-weight="800" fill="#111114">COOP/COEP</text>
 
-  <text x="436" y="447" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="800" fill="#111114" letter-spacing="1.6">FORMAL PROOFS</text>
-  <text x="436" y="486" font-family="'Inter','Helvetica Neue',Arial,sans-serif" font-size="27" font-weight="900" fill="#111114">132 / 132 verified</text>
+  <text x="436" y="447" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="800" fill="#111114" letter-spacing="1.6">FORMAL SPECS</text>
+  <text x="436" y="486" font-family="'Inter','Helvetica Neue',Arial,sans-serif" font-size="27" font-weight="900" fill="#111114">7 prover suites</text>
 
   <text x="834" y="447" font-family="'JetBrains Mono','DejaVu Sans Mono',monospace" font-size="11.5" font-weight="800" fill="#E5E1FF" letter-spacing="1.6">RELEASE v1.0.0</text>
   <rect x="834" y="458" width="194" height="38" rx="19" fill="#FF6B35"/>

@@ -212,8 +212,9 @@ impl FiatShamirTranscript {
     }
 
     pub fn absorb_bytes(&mut self, tag: u8, bytes: &[u8]) {
-        let mut buf = Vec::with_capacity(32 + 1 + 8 + bytes.len());
+        let mut buf = Vec::with_capacity(32 + 2 + 8 + bytes.len());
         buf.extend_from_slice(&self.state);
+        buf.push(0x00);
         buf.push(tag);
         buf.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
         buf.extend_from_slice(bytes);
@@ -233,10 +234,11 @@ impl FiatShamirTranscript {
     }
 
     pub fn squeeze_bytes32(&mut self, tag: u8) -> [u8; 32] {
-        let mut buf = [0u8; 41];
+        let mut buf = [0u8; 42];
         buf[..32].copy_from_slice(&self.state);
-        buf[32] = tag;
-        buf[33..41].copy_from_slice(&self.counter.to_le_bytes());
+        buf[32] = 0x01;
+        buf[33] = tag;
+        buf[34..42].copy_from_slice(&self.counter.to_le_bytes());
         self.counter = self.counter.wrapping_add(1);
         let out = blake3_hash(&buf);
         self.state = out;

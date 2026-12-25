@@ -239,6 +239,27 @@ pub fn forward_frozen_ternary_plus_lora(
         return Err(LoraPirError::InvalidDimension);
     }
     let groups = state.config.in_dim / LUT4_GROUP;
+    let expected_lut_len = state
+        .config
+        .out_dim
+        .checked_mul(groups)
+        .ok_or(LoraPirError::ArithmeticOverflow)?;
+    let expected_a_len = state
+        .config
+        .rank
+        .checked_mul(state.config.in_dim)
+        .ok_or(LoraPirError::ArithmeticOverflow)?;
+    let expected_b_len = state
+        .config
+        .out_dim
+        .checked_mul(state.config.rank)
+        .ok_or(LoraPirError::ArithmeticOverflow)?;
+    if state.frozen_base_lut.len() != expected_lut_len
+        || state.a_weights_q824.len() != expected_a_len
+        || state.b_weights_q824.len() != expected_b_len
+    {
+        return Err(LoraPirError::InvalidDimension);
+    }
     let mut luts_hi = Vec::with_capacity(groups);
     let mut luts_lo = Vec::with_capacity(groups);
     let mut g = 0usize;
@@ -655,6 +676,14 @@ mod tests {
         assert_eq!(
             state.verify_base_integrity(),
             Err(LoraPirError::BaseWeightDigestMismatch)
+        );
+
+        let (mut short_a, _) = build_sample_state()?;
+        short_a.a_weights_q824.pop();
+        let x = vec![Q824_ONE / 8; short_a.config.in_dim];
+        assert_eq!(
+            forward_frozen_ternary_plus_lora(&short_a, &x),
+            Err(LoraPirError::InvalidDimension)
         );
         Ok(())
     }

@@ -54,6 +54,9 @@ pub const fn verify_swizzle_32_banks(swiz: XorSwizzleParams) -> bool {
     if swiz.tile_k != 16 && swiz.tile_k != 32 && swiz.tile_k != 64 {
         return false;
     }
+    if swiz.c_row_v4 != swiz.tile_k / 4 || swiz.row_shift >= 32 {
+        return false;
+    }
     let mut c = 0u32;
     while c < swiz.c_row_v4 {
         let mut bank_mask = 0u32;
@@ -111,7 +114,13 @@ pub fn autotune_gemm_schedule(
     let mut tm = wg_m / wg_y;
     let mut tn = wg_n / wg_x;
 
-    while (tm * tn + tm + tn + backend_reg_overhead) > reg_budget && (tm > 2 || tn > 2) {
+    while (tm * tn)
+        .saturating_add(tm)
+        .saturating_add(tn)
+        .saturating_add(backend_reg_overhead)
+        > reg_budget
+        && (tm > 2 || tn > 2)
+    {
         if tm >= tn && tm > 2 {
             tm /= 2;
             wg_m = tm * wg_y;
@@ -148,7 +157,10 @@ pub fn autotune_gemm_schedule(
         smem_bytes,
         double_buffered,
         swizzle: compute_xor_swizzle(wg_k),
-        estimated_regs_per_thread: tm * tn + tm + tn + backend_reg_overhead,
+        estimated_regs_per_thread: (tm * tn)
+            .saturating_add(tm)
+            .saturating_add(tn)
+            .saturating_add(backend_reg_overhead),
         arithmetic_intensity: ai,
         is_compute_bound: ai >= profile.ridge_point_flops_per_byte,
     }
@@ -192,5 +204,13 @@ mod tests {
         assert!(sched.wg_size_x * sched.wg_size_y <= PORTABLE_MAX_INVOCATIONS);
         assert!(sched.estimated_regs_per_thread <= 48);
         assert!(verify_swizzle_32_banks(sched.swizzle));
+        assert!(!verify_swizzle_32_banks(XorSwizzleParams {
+            tile_k: 32,
+            c_row_v4: 8,
+            row_shift: 32,
+            xor_mask: 7,
+        }));
+        let sat = autotune_gemm_schedule(&mobile, 64, 64, 64, u32::MAX);
+        assert_eq!(sat.estimated_regs_per_thread, u32::MAX);
     }
 }

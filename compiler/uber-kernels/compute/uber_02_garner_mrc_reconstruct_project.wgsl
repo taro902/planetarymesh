@@ -155,8 +155,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   var abs_mag = u64_val;
   if (is_neg) {
-    let m8_lo: u32 = 0x330C66E7u;
-    let m8_hi: u32 = 0x72578061u;
+    let m8_lo: u32 = 0xA1E0CFA7u;
+    let m8_hi: u32 = 0x72581236u;
     let borrow = select(0u, 1u, m8_lo < u64_val.x);
     abs_mag = vec2<u32>(m8_lo - u64_val.x, m8_hi - u64_val.y - borrow);
     m61_val = m61_sub(m61_val, vec2<u32>(M8_MOD_P61_LO, M8_MOD_P61_HI));

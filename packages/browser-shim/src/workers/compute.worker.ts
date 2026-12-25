@@ -17,7 +17,7 @@ interface ComputeWasmExports {
 }
 
 interface ComputeCommand {
-  readonly type: "pm_init" | "pm_visibility" | "pm_thermal_sample" | "pm_publish_plane";
+  readonly type: "pm_init" | "pm_visibility" | "pm_thermal_sample" | "pm_publish_plane" | "pm_stop";
   readonly hidden?: boolean;
   readonly observedUs?: number;
   readonly baselineUs?: number;
@@ -29,10 +29,12 @@ let sabHandle: SabBootstrapHandle | null = null;
 let gpuSnap: WebGpuBootSnapshot | null = null;
 let wasmExports: ComputeWasmExports | null = null;
 let isHidden = false;
+let initGen = 0;
 
 self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
   const msg = ev.data;
   if (msg.type === "pm_init") {
+    const gen = ++initGen;
     const init = msg as WorkerInitPayload;
     sabHandle = attachExistingSab(init.sab);
     void (async () => {
@@ -43,7 +45,7 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
       let exportFunctionCount = 0;
       try {
         const res = await instantiatePlanetaryWasm(init.wasmUrl, init.wasmMemory);
-        if (res !== null) {
+        if (res !== null && gen === initGen) {
           wasmExports = res.exports as unknown as ComputeWasmExports;
           wasmLoaded = true;
           sharedMemory = res.sharedMemory;
@@ -52,21 +54,37 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
           exportFunctionCount = res.exportFunctionCount;
         }
       } catch {
-        wasmExports = null;
+        if (gen === initGen) wasmExports = null;
       }
+      if (gen !== initGen) return;
       try {
-        gpuSnap = await gpuBridge.initialize("high-performance");
+        const snap = await gpuBridge.initialize("high-performance");
+        if (gen !== initGen) {
+          gpuBridge.destroy();
+          return;
+        }
+        gpuSnap = snap;
       } catch {
         gpuSnap = null;
       }
+      if (gen !== initGen) return;
       try {
         await opfsBridge.open();
       } catch {
         opfsBridge.close();
       }
+      if (gen !== initGen) {
+        opfsBridge.close();
+        gpuBridge.destroy();
+        return;
+      }
       if (wasmExports !== null && typeof wasmExports.pm_compute_init === "function") {
-        const budget = gpuSnap !== null ? Math.min(gpuSnap.maxStorageBindingBytes, 512 * 1024 * 1024) : 64 * 1024 * 1024;
-        wasmExports.pm_compute_init(8000, budget);
+        try {
+          const budget = gpuSnap !== null ? Math.min(gpuSnap.maxStorageBindingBytes, 512 * 1024 * 1024) : 64 * 1024 * 1024;
+          wasmExports.pm_compute_init(8000, budget);
+        } catch {
+          wasmExports = null;
+        }
       }
       self.postMessage({
         type: "pm_compute_ready",
@@ -89,8 +107,8 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
   }
 
   if (msg.type === "pm_thermal_sample" && sabHandle !== null) {
-    const obs = msg.observedUs ?? 2900;
-    const base = msg.baselineUs ?? 2900;
+    const obs = Number.isFinite(msg.observedUs) ? (msg.observedUs as number) : 2900;
+    const base = Number.isFinite(msg.baselineUs) ? (msg.baselineUs as number) : 2900;
     const quantum =
       wasmExports !== null && typeof wasmExports.pm_compute_step_thermal === "function"
         ? wasmExports.pm_compute_step_thermal(0, 0, obs, base)
@@ -108,5 +126,14 @@ self.onmessage = (ev: MessageEvent<WorkerInitPayload | ComputeCommand>) => {
   if (msg.type === "pm_publish_plane" && sabHandle !== null) {
     const next = waitFreePublishWritePlane(sabHandle);
     self.postMessage({ type: "pm_plane_published", epochSeq: next.epochSeq, readyPlane: next.readyPlane });
+    return;
+  }
+
+  if (msg.type === "pm_stop") {
+    initGen += 1;
+    opfsBridge.close();
+    gpuBridge.destroy();
+    gpuSnap = null;
+    wasmExports = null;
   }
 };

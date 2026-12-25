@@ -28,10 +28,13 @@ impl DagBftOrderer {
     }
 
     pub const fn wave_anchor_round(wave: u64) -> u64 {
-        wave * 2
+        wave.saturating_mul(2)
     }
 
     pub const fn wave_leader(wave: u64, committee_size: usize) -> u16 {
+        if committee_size == 0 {
+            return 0;
+        }
         (wave % (committee_size as u64)) as u16
     }
 
@@ -40,7 +43,9 @@ impl DagBftOrderer {
         anchor_round: u64,
         anchor_digest: &[u8; 32],
     ) -> usize {
-        let vote_round = anchor_round + 1;
+        let Some(vote_round) = anchor_round.checked_add(1) else {
+            return 0;
+        };
         let mut votes = 0usize;
         for dig in store.vertices_in_round(vote_round) {
             if let Some(v) = store.get(dig)
@@ -57,15 +62,25 @@ impl DagBftOrderer {
         store: &DagVertexStore,
         max_wave: u64,
     ) -> Vec<CommittedWave> {
+        let mut newly_committed = Vec::new();
+        if store.committee_size == 0 || store.committee_size > usize::from(u16::MAX) {
+            return newly_committed;
+        }
         let quorum = quorum_threshold(store.committee_size);
         let start_wave = match self.last_committed_wave {
             None => 0,
-            Some(w) => w + 1,
+            Some(w) => {
+                let Some(next) = w.checked_add(1) else {
+                    return newly_committed;
+                };
+                next
+            }
         };
-        let mut newly_committed = Vec::new();
         let mut w = start_wave;
         while w <= max_wave {
-            let anchor_round = Self::wave_anchor_round(w);
+            let Some(anchor_round) = w.checked_mul(2) else {
+                break;
+            };
             let leader = Self::wave_leader(w, store.committee_size);
             let Some(anchor) = store.get_by_round_author(anchor_round, leader) else {
                 break;
@@ -88,7 +103,10 @@ impl DagBftOrderer {
                 anchor_digest,
                 ordered_digests: ordered,
             });
-            w += 1;
+            let Some(next_w) = w.checked_add(1) else {
+                break;
+            };
+            w = next_w;
         }
         newly_committed
     }

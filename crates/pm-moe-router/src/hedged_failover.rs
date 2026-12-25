@@ -191,7 +191,7 @@ impl HedgedDispatchTable {
                         });
                     }
                 }
-                SlotStatus::HedgedDualInFlight
+                SlotStatus::PrimaryInFlight | SlotStatus::HedgedDualInFlight
                     if now_us >= slot.hard_timeout_us =>
                 {
                     if let Some(backup_peer) = slot.cascade.backup_peer {
@@ -293,7 +293,15 @@ impl HedgedDispatchTable {
         if slot.dispatch_nonce != dispatch_nonce {
             return Err(MoeError::NonceMismatch);
         }
-        if slot.status == SlotStatus::Completed {
+        if slot.status == SlotStatus::Completed || slot.status == SlotStatus::Failed {
+            self.telemetry.late_duplicates_ignored =
+                self.telemetry.late_duplicates_ignored.saturating_add(1);
+            return Ok(ResponseOutcome::DuplicateIgnored);
+        }
+        let is_primary = sender_peer == slot.cascade.primary_peer;
+        let is_hedge = Some(sender_peer) == slot.cascade.hedge_peer;
+        let is_backup = Some(sender_peer) == slot.cascade.backup_peer;
+        if !is_primary && !is_hedge && !is_backup {
             self.telemetry.late_duplicates_ignored =
                 self.telemetry.late_duplicates_ignored.saturating_add(1);
             return Ok(ResponseOutcome::DuplicateIgnored);
@@ -301,9 +309,11 @@ impl HedgedDispatchTable {
 
         if !verified_ok {
             self.telemetry.byzantine_slashes = self.telemetry.byzantine_slashes.saturating_add(1);
-            if sender_peer == slot.cascade.primary_peer {
+            if is_primary {
                 slot.primary_active = false;
-                if let Some(hp) = slot.cascade.hedge_peer {
+                if slot.status != SlotStatus::BackupFailover
+                    && let Some(hp) = slot.cascade.hedge_peer
+                {
                     if !slot.hedge_active {
                         slot.hedge_active = true;
                         slot.status = SlotStatus::HedgedDualInFlight;
@@ -320,10 +330,10 @@ impl HedgedDispatchTable {
                     });
                 }
             }
-            if Some(sender_peer) == slot.cascade.hedge_peer {
+            if is_hedge {
                 slot.hedge_active = false;
             }
-            if Some(sender_peer) == slot.cascade.backup_peer {
+            if is_backup {
                 slot.backup_active = false;
             }
             if !slot.primary_active && !slot.hedge_active && !slot.backup_active {
@@ -358,9 +368,9 @@ impl HedgedDispatchTable {
         slot.hedge_active = false;
         slot.backup_active = false;
 
-        if sender_peer == slot.cascade.primary_peer {
+        if is_primary {
             Ok(ResponseOutcome::CommittedPrimary)
-        } else if Some(sender_peer) == slot.cascade.hedge_peer {
+        } else if is_hedge {
             Ok(ResponseOutcome::CommittedHedge)
         } else {
             Ok(ResponseOutcome::CommittedBackup)

@@ -313,7 +313,8 @@ impl DisaggregatedMeshRouter {
             SessionPhase::Prefilling => s.prefill_node.is_some_and(|p| !self.node_is_alive(p)),
             SessionPhase::Handoff => {
                 s.prefill_node.is_some_and(|p| !self.node_is_alive(p))
-                    && s.decode_pages < s.total_pages
+                    && (s.decode_pages < s.total_pages
+                        || s.decode_node.is_some_and(|d| !self.node_is_alive(d)))
             }
             SessionPhase::Decoding => s.decode_node.is_some_and(|d| !self.node_is_alive(d)),
             SessionPhase::Idle | SessionPhase::Done => false,
@@ -466,6 +467,43 @@ mod tests {
 
         router.finish_decode(100)?;
         router.recycle_session(100)?;
+        assert!(router.check_all_pool_invariants());
+        Ok(())
+    }
+
+    #[test]
+    fn verify_double_node_failure_handoff_abort_unblocks_session() -> Result<(), EagleDisaggError> {
+        let mut router = DisaggregatedMeshRouter::new();
+        router.register_node(PoolNode {
+            node_id: 1,
+            role: PoolRole::PrefillFiber,
+            alive: true,
+            used_pages: 0,
+            max_pages: 4,
+            bw_mbps: 1_000,
+            rtt_ms: 4,
+        });
+        router.register_node(PoolNode {
+            node_id: 10,
+            role: PoolRole::DecodeEdge,
+            alive: true,
+            used_pages: 0,
+            max_pages: 4,
+            bw_mbps: 50,
+            rtt_ms: 20,
+        });
+        router.start_prefill(7, 1)?;
+        router.record_prefill_page(7)?;
+        router.begin_handoff(7)?;
+        router.send_kv_chunk(7)?;
+        router.ack_kv_chunk(7)?;
+        router.mark_node_failed(1)?;
+        assert_eq!(
+            router.abort_failed_session(7),
+            Err(EagleDisaggError::InvalidSessionTransition)
+        );
+        router.mark_node_failed(10)?;
+        router.abort_failed_session(7)?;
         assert!(router.check_all_pool_invariants());
         Ok(())
     }

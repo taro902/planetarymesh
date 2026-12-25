@@ -301,7 +301,7 @@ pub fn fri_verify_with_params(
     let n = commitment.domain_size;
     if commitment.degree_bound < 4
         || !commitment.degree_bound.is_power_of_two()
-        || n != commitment.degree_bound * FRI_BLOWUP_FACTOR
+        || commitment.degree_bound.checked_mul(FRI_BLOWUP_FACTOR) != Some(n)
         || proof.queries.len() != expected_queries
     {
         return false;

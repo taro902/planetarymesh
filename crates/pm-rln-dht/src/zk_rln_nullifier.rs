@@ -204,7 +204,11 @@ impl RlnEpochVerifier {
         sig: RlnProofSignal,
         dht: &mut PqKademliaTable,
     ) -> Result<RlnVerifyOutcome, RlnDhtError> {
-        if sig.x_signal >= P61 || sig.y_share >= P61 || sig.nullifier >= P61 {
+        if sig.x_signal >= P61
+            || sig.y_share >= P61
+            || sig.nullifier >= P61
+            || sig.identity_commitment >= P61
+        {
             return Err(RlnDhtError::NonCanonicalFieldElement);
         }
         if let Some(&prev) = self
@@ -285,6 +289,13 @@ mod tests {
         assert!(dht.is_slashed(spammer_com));
         assert_eq!(dht.total_peers(), 1);
         assert!(dht.verify_bucket_invariants());
+
+        let mut bad_com_sig = h_ep1;
+        bad_com_sig.identity_commitment = P61;
+        assert_eq!(
+            verifier.submit_signal(bad_com_sig, &mut dht),
+            Err(RlnDhtError::NonCanonicalFieldElement)
+        );
         Ok(())
     }
 }

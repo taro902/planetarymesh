@@ -230,6 +230,11 @@ impl<const PARAM_DIM: usize> StreamingFedNovaRound<PARAM_DIM> {
             });
         }
 
+        if !staleness_scale.is_finite() || staleness_scale <= 0.0 {
+            return Err(FedNovaError::ZeroDataWeight {
+                worker_index: self.contributors,
+            });
+        }
         let a_i = effective_local_steps(local_steps_tau, self.local_momentum_rho)? as f64;
         let w_data = (data_weight as f64) * (staleness_scale as f64);
         let inv_a = 1.0 / a_i;
@@ -249,7 +254,10 @@ impl<const PARAM_DIM: usize> StreamingFedNovaRound<PARAM_DIM> {
 
     #[must_use]
     pub fn finalize_outer_delta(&self, out_delta: &mut [f32]) -> Result<f32, FedNovaError> {
-        if self.contributors == 0 || self.total_data_weight <= 0.0 {
+        if self.contributors == 0
+            || !self.total_data_weight.is_finite()
+            || self.total_data_weight <= 0.0
+        {
             return Err(FedNovaError::EmptyWorkerCohort);
         }
         if out_delta.len() != PARAM_DIM {
@@ -296,5 +304,6 @@ mod tests {
         for i in 0..4 {
             assert!((out[i] - true_g[i] * tau_eff).abs() < 1e-2);
         }
+        assert!(round.absorb_worker_delta(10, 1, f32::NAN, &delta_slow).is_err());
     }
 }

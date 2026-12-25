@@ -58,13 +58,15 @@ impl ThermalPiDutyGovernor {
 
         let err = self.setpoint_ratio - hmm_out.observed_ratio;
         let next_int = self.integral + err;
-        self.integral = if next_int < -2.0 {
-            -2.0
-        } else if next_int > 2.0 {
-            2.0
-        } else {
-            ftz_canonical_f32(next_int)
-        };
+        if next_int.is_finite() {
+            self.integral = if next_int < -2.0 {
+                -2.0
+            } else if next_int > 2.0 {
+                2.0
+            } else {
+                ftz_canonical_f32(next_int)
+            };
+        }
 
         let delta = self.kp * err + self.ki * self.integral;
         let mut next_duty = self.duty + delta * 0.25;
@@ -76,13 +78,15 @@ impl ThermalPiDutyGovernor {
         }
 
         let min_d = (DUTY_MIN_Q12 as f32) / (DUTY_MAX_Q12 as f32);
-        self.duty = if next_duty < min_d {
-            min_d
-        } else if next_duty > 1.0 {
-            1.0
-        } else {
-            ftz_canonical_f32(next_duty)
-        };
+        if next_duty.is_finite() {
+            self.duty = if next_duty < min_d {
+                min_d
+            } else if next_duty > 1.0 {
+                1.0
+            } else {
+                ftz_canonical_f32(next_duty)
+            };
+        }
 
         let duty_q12 = ((self.duty * (DUTY_MAX_Q12 as f32)) as u16).clamp(DUTY_MIN_Q12, DUTY_MAX_Q12);
         let quantum = (((self.base_quantum_us as u64) * (duty_q12 as u64)) >> 12) as u32;
@@ -115,5 +119,7 @@ mod tests {
         assert_eq!(last.hidden_state, ThermalHiddenState::Throttled);
         assert!(last.compute_quantum_us < 6_000);
         assert!(last.cool_sleep_us > 2_000);
+        let nan_step = gov.step(f32::NAN, 1_000.0);
+        assert!(nan_step.duty_q12 >= DUTY_MIN_Q12 && nan_step.duty_q12 <= DUTY_MAX_Q12);
     }
 }

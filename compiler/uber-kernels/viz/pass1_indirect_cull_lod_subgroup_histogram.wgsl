@@ -97,7 +97,9 @@ fn main(
 
     if (front_facing && in_frustum) {
       let slot = atomicAdd(&draw_nodes_cmd.instance_count, 1u);
-      visible_node_indices[slot] = idx;
+      if (slot < arrayLength(&visible_node_indices)) {
+        visible_node_indices[slot] = idx;
+      }
       atomicAdd(&local_vis, 1u);
     }
   }

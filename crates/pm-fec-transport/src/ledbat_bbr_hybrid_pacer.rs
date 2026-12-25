@@ -105,16 +105,17 @@ impl LedbatBbrHybridPacer {
                 }
             }
             PacerMode::LedbatScavenger => {
-                let off_target = (LEDBAT_TARGET_QUEUE_US as i64) - queuing_delay_us;
+                let off_target = (LEDBAT_TARGET_QUEUE_US as i64).saturating_sub(queuing_delay_us);
                 if off_target >= 0 {
-                    let gain_bytes = ((WIRE_MAX_PACKET_BYTES as i64) * off_target)
-                        / (LEDBAT_TARGET_QUEUE_US as i64);
+                    let gain_bytes = ((WIRE_MAX_PACKET_BYTES as i128) * (off_target as i128))
+                        / (LEDBAT_TARGET_QUEUE_US as i128);
+                    let gain_usize = gain_bytes.clamp(0, usize::MAX as i128) as usize;
                     self.cwnd_bytes = self
                         .cwnd_bytes
-                        .saturating_add(gain_bytes as usize)
+                        .saturating_add(gain_usize)
                         .min(bdp.saturating_mul(2).max(PACER_MIN_CWND_BYTES));
                 } else {
-                    let excess = (-off_target) as u64;
+                    let excess = off_target.unsigned_abs();
                     let dec = ((self.cwnd_bytes as u64).saturating_mul(excess)
                         / LEDBAT_TARGET_QUEUE_US.saturating_mul(2)) as usize;
                     self.cwnd_bytes = self.cwnd_bytes.saturating_sub(dec).max(PACER_MIN_CWND_BYTES);
@@ -211,5 +212,16 @@ mod tests {
         let before_cwnd = pacer.snapshot(WIRE_MAX_PACKET_BYTES).cwnd_bytes;
         pacer.on_loss_event();
         assert!(pacer.snapshot(WIRE_MAX_PACKET_BYTES).cwnd_bytes <= before_cwnd);
+    }
+
+    #[test]
+    fn ledbat_handles_extreme_queuing_delay_bounds() {
+        let mut pacer = LedbatBbrHybridPacer::new(5_000_000, 30_000);
+        pacer.on_ack_sample(100_000, 100_000, 20_000, 30_000, 90_000);
+        pacer.on_ack_sample(200_000, 100_000, 20_000, 30_000, 10_000);
+        pacer.on_ack_sample(300_000, 100_000, 20_000, 30_000, i64::MIN);
+        assert!(pacer.snapshot(WIRE_MAX_PACKET_BYTES).cwnd_bytes >= PACER_MIN_CWND_BYTES);
+        pacer.on_ack_sample(400_000, 100_000, 20_000, 30_000, i64::MAX);
+        assert_eq!(pacer.snapshot(WIRE_MAX_PACKET_BYTES).cwnd_bytes, PACER_MIN_CWND_BYTES);
     }
 }

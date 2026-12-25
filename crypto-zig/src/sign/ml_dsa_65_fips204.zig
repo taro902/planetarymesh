@@ -235,6 +235,9 @@ fn ntt(a: *Poly) void {
 }
 
 fn invNttToMont(a: *Poly) void {
+    for (0..256) |idx| {
+        a[idx] = reduce32(a[idx]);
+    }
     var k: usize = 256;
     var len: usize = 1;
     while (len < 256) : (len <<= 1) {

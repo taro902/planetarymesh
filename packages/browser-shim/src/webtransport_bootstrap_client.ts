@@ -27,6 +27,7 @@ export class WebTransportBootstrapClient {
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private mode: BootstrapTransportMode = "http2_fallback";
   private onDatagramCb: ((data: Uint8Array) => void) | null = null;
+  private connectGen = 0;
 
   public constructor(cfg: BootstrapClientConfig) {
     this.cfg = cfg;
@@ -41,19 +42,26 @@ export class WebTransportBootstrapClient {
   }
 
   public async connect(): Promise<BootstrapTransportMode> {
+    const gen = ++this.connectGen;
     const g = globalThis as unknown as { WebTransport?: WebTransportCtor };
     if (typeof g.WebTransport === "function") {
       try {
         const wt = new g.WebTransport(this.cfg.webtransportUrl);
         await wt.ready;
+        if (gen !== this.connectGen) {
+          wt.close();
+          return this.mode;
+        }
         this.transport = wt;
         this.writer = wt.datagrams.writable.getWriter();
         this.mode = "webtransport_h3";
         void this.pumpIncomingDatagrams(wt.datagrams.readable);
         return this.mode;
       } catch {
-        this.transport = null;
-        this.writer = null;
+        if (gen === this.connectGen) {
+          this.transport = null;
+          this.writer = null;
+        }
       }
     }
     this.mode = "http2_fallback";
@@ -68,14 +76,12 @@ export class WebTransportBootstrapClient {
       await this.writer.write(packet);
       return true;
     }
-    const copy = packet.buffer.slice(
-      packet.byteOffset,
-      packet.byteOffset + packet.byteLength,
-    ) as ArrayBuffer;
+    const copy = new Uint8Array(new ArrayBuffer(packet.byteLength));
+    copy.set(packet);
     const resp = await fetch(`${this.cfg.http2FallbackUrl}/v1/signal`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
-      body: copy,
+      body: copy.buffer,
     });
     return resp.ok;
   }
@@ -84,19 +90,18 @@ export class WebTransportBootstrapClient {
     if (packet.byteLength > WIRE_MAX_PACKET_BYTES) {
       throw new RangeError(`Audit packet exceeds ${WIRE_MAX_PACKET_BYTES} bytes`);
     }
-    const copy = packet.buffer.slice(
-      packet.byteOffset,
-      packet.byteOffset + packet.byteLength,
-    ) as ArrayBuffer;
+    const copy = new Uint8Array(new ArrayBuffer(packet.byteLength));
+    copy.set(packet);
     const resp = await fetch(`${this.cfg.http2FallbackUrl}/v1/audit`, {
       method: "POST",
       headers: { "Content-Type": "application/octet-stream" },
-      body: copy,
+      body: copy.buffer,
     });
     return resp.ok;
   }
 
   public close(): void {
+    this.connectGen += 1;
     if (this.writer !== null) {
       void this.writer.close().catch(() => undefined);
       this.writer = null;

@@ -1,81 +1,41 @@
-import {
-  FLIGHT_RECORDER_BYTE_LENGTH, FLIGHT_RECORDER_BYTE_OFFSET, FLIGHT_RECORDER_CAPACITY,
-  FLIGHT_RECORDER_EVENT_WORDS, FlightSeverity, createReusableFlightEvent, readFlightSlot,
-  wrapFlightSlot, type FlightRecorderEvent,
-} from "./flight_recorder_scrubber.js";
+import { createReusableFlightEvent, readFlightSlot, wrapFlightSlot, type FlightRecorderEvent } from "./flight_recorder_scrubber.js";
 import { FNV_OFFSET_BASIS, hashFnvWord } from "./sab_cl17_cl24_reader.js";
-
-const MAX_U32 = 0xffffffff;
-
 export interface UnwrappedRingWindow { startSlot: number; frameCount: number; totalWritten: number; wrapped: boolean; }
-export interface AnomalyDelta {
-  slotIndex: number; frameSeq: number; severity: number; subsystem: number;
-  gpuUsDelta: number; agentCountDelta: number; checksumValid: boolean;
-}
-
+export interface AnomalyDelta { slotIndex: number; frameSeq: number; severity: number; subsystem: number; gpuUsDelta: number; agentCountDelta: number; checksumValid: boolean; }
 export class ForensicReplayEngine {
-  private readonly sabI32: Int32Array;
-  private readonly atomic: boolean;
-  private readonly baseWord = FLIGHT_RECORDER_BYTE_OFFSET >> 2;
-  private readonly scratch = createReusableFlightEvent();
-
+  private readonly a: Int32Array; private readonly at: boolean; private readonly bw = 33792; private readonly sc = createReusableFlightEvent();
   public constructor(sab: SharedArrayBuffer | ArrayBuffer) {
-    if (sab.byteLength < FLIGHT_RECORDER_BYTE_OFFSET + FLIGHT_RECORDER_BYTE_LENGTH) throw new RangeError("SAB smaller than Flight Recorder region");
-    this.sabI32 = new Int32Array(sab);
-    this.atomic = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
+    if (sab.byteLength < 1183744) throw new RangeError("SAB smaller than Flight Recorder region");
+    this.a = new Int32Array(sab); this.at = typeof SharedArrayBuffer === "function" && sab instanceof SharedArrayBuffer;
   }
-
-  public unwrapRingCursor(writeHeadSlot: number, wrapCount: number): UnwrappedRingWindow {
-    const head = wrapFlightSlot(writeHeadSlot), wraps = wrapCount > 0 ? Math.floor(wrapCount) : 0, wrapped = wraps > 0;
-    return { startSlot: wrapped ? head : 0, frameCount: wrapped ? FLIGHT_RECORDER_CAPACITY : head, totalWritten: wraps * FLIGHT_RECORDER_CAPACITY + head, wrapped };
+  public unwrapRingCursor(wh: number, wc: number): UnwrappedRingWindow {
+    const h = wrapFlightSlot(wh), w = Number.isFinite(wc) && wc > 0 ? Math.floor(wc) : 0;
+    return { startSlot: w ? h : 0, frameCount: w ? 16384 : h, totalWritten: w * 16384 + h, wrapped: w > 0 };
   }
-
-  public seekSlot(slot: number): FlightRecorderEvent {
-    return readFlightSlot(this.sabI32, this.atomic, this.baseWord, slot, createReusableFlightEvent());
-  }
-
-  public seekByFrameSeq(targetSeq: number): FlightRecorderEvent | null {
-    const target = targetSeq >>> 0;
-    if (target === 0) return null;
-    for (let slot = 0; slot < FLIGHT_RECORDER_CAPACITY; slot += 1) {
-      const w = this.baseWord + slot * FLIGHT_RECORDER_EVENT_WORDS;
-      const seq = (this.atomic ? Atomics.load(this.sabI32, w) : this.sabI32[w]) >>> 0;
-      if (seq === target) return this.seekSlot(slot);
-    }
+  public seekSlot(s: number): FlightRecorderEvent { return readFlightSlot(this.a, this.at, this.bw, s, createReusableFlightEvent()); }
+  public seekByFrameSeq(tq: number): FlightRecorderEvent | null {
+    const t = tq >>> 0; if (!t) return null;
+    for (let s = 0; s < 16384; s++) { const w = this.bw + s * 16; if (((this.at ? Atomics.load(this.a, w) : this.a[w]) >>> 0) === t) return this.seekSlot(s); }
     return null;
   }
-
-  public computeFrameChecksum(ev: FlightRecorderEvent): number {
+  public computeFrameChecksum(e: FlightRecorderEvent): number {
     let h = FNV_OFFSET_BASIS;
-    for (const v of [ev.frameSeq, ev.timestampUsLo, ev.timestampUsHi, ev.subsystem, ev.severity, ev.epoch, ev.nodeId, ev.errorCode, ev.metricA, ev.metricB, ev.gpuUs, ev.agentCount]) h = hashFnvWord(h, v >>> 0);
+    for (const v of [e.frameSeq, e.timestampUsLo, e.timestampUsHi, e.subsystem, e.severity, e.epoch, e.nodeId, e.errorCode, e.metricA, e.metricB, e.gpuUs, e.agentCount]) h = hashFnvWord(h, v >>> 0);
     return h >>> 0;
   }
-
-  public verifyDigestNonZero(ev: FlightRecorderEvent): boolean {
-    return ((ev.digest0 | ev.digest1 | ev.digest2 | ev.digest3) >>> 0) !== 0;
+  public verifyDigestNonZero(e: FlightRecorderEvent): boolean { return ((e.digest0 | e.digest1 | e.digest2 | e.digest3) >>> 0) !== 0; }
+  public verifyFrameIntegrity(e: FlightRecorderEvent): boolean {
+    return e.frameSeq > 0 && e.slotIndex >= 0 && e.slotIndex < 16384 && e.subsystem >= 0 && e.subsystem <= 63 && e.severity >= 0 && e.severity <= 3 &&
+      [e.frameSeq, e.timestampUsLo, e.timestampUsHi, e.epoch, e.nodeId, e.errorCode, e.gpuUs, e.agentCount].every((v) => v >= 0 && v <= 0xffffffff) &&
+      Number.isFinite(e.metricA) && Number.isFinite(e.metricB) && this.verifyDigestNonZero(e);
   }
-
-  public verifyFrameIntegrity(ev: FlightRecorderEvent): boolean {
-    const u32 = (v: number): boolean => v >= 0 && v <= MAX_U32;
-    return ev.frameSeq > 0 && ev.slotIndex >= 0 && ev.slotIndex < FLIGHT_RECORDER_CAPACITY &&
-      ev.subsystem >= 0 && ev.subsystem <= 63 && ev.severity >= FlightSeverity.Info && ev.severity <= FlightSeverity.Critical &&
-      [ev.frameSeq, ev.timestampUsLo, ev.timestampUsHi, ev.epoch, ev.nodeId, ev.errorCode, ev.gpuUs, ev.agentCount].every(u32) &&
-      Number.isFinite(ev.metricA) && Number.isFinite(ev.metricB) && this.verifyDigestNonZero(ev);
-  }
-
-  public extractAnomalyDeltas(startSlot: number, count: number, minSeverity: number): AnomalyDelta[] {
-    const lim = Math.max(0, Math.min(FLIGHT_RECORDER_CAPACITY, Math.floor(count)));
-    const deltas: AnomalyDelta[] = [];
-    let pGpu = 0, pAg = 0, hasPrev = false;
-    for (let i = 0; i < lim; i += 1) {
-      const ev = readFlightSlot(this.sabI32, this.atomic, this.baseWord, startSlot + i, this.scratch);
-      if (ev.frameSeq === 0) continue;
-      const gD = hasPrev ? ev.gpuUs - pGpu : 0, aD = hasPrev ? ev.agentCount - pAg : 0;
-      pGpu = ev.gpuUs; pAg = ev.agentCount; hasPrev = true;
-      if (ev.severity >= minSeverity) {
-        deltas.push({ slotIndex: ev.slotIndex, frameSeq: ev.frameSeq, severity: ev.severity, subsystem: ev.subsystem, gpuUsDelta: gD, agentCountDelta: aD, checksumValid: this.verifyFrameIntegrity(ev) });
-      }
+  public extractAnomalyDeltas(st: number, n: number, ms: number): AnomalyDelta[] {
+    const lm = Number.isFinite(n) ? Math.max(0, Math.min(16384, Math.floor(n))) : 0, o: AnomalyDelta[] = [];
+    for (let i = 0, pg = 0, pa = 0, hp = false; i < lm; i++) {
+      const e = readFlightSlot(this.a, this.at, this.bw, st + i, this.sc); if (!e.frameSeq) continue;
+      const gd = hp ? e.gpuUs - pg : 0, ad = hp ? e.agentCount - pa : 0; pg = e.gpuUs; pa = e.agentCount; hp = true;
+      if (e.severity >= ms) o.push({ slotIndex: e.slotIndex, frameSeq: e.frameSeq, severity: e.severity, subsystem: e.subsystem, gpuUsDelta: gd, agentCountDelta: ad, checksumValid: this.verifyFrameIntegrity(e) });
     }
-    return deltas;
+    return o;
   }
 }

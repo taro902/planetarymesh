@@ -150,7 +150,10 @@ pub fn uniform_feasible_caps(batch_size: usize, capacity_factor_num: u32, capaci
         .saturating_mul(u64::from(num))
         .div_ceil(u64::from(den));
     let min_cap = total_needed.div_ceil(NUM_EXPERTS as u64);
-    let cap = scaled.div_ceil(NUM_EXPERTS as u64).max(min_cap) as u32;
+    let cap = scaled
+        .div_ceil(NUM_EXPERTS as u64)
+        .max(min_cap)
+        .min(u64::from(u32::MAX)) as u32;
     [cap; NUM_EXPERTS]
 }
 

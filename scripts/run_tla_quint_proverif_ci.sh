@@ -5,7 +5,13 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if command -v proverif >/dev/null 2>&1; then
   for pv in "${ROOT_DIR}"/specs/proverif/*.pv; do
-    proverif "${pv}" | tee /dev/stderr | grep -qv 'RESULT.*is false'
+    pv_out="$(proverif "${pv}")"
+    printf '%s\n' "${pv_out}" >&2
+    printf '%s\n' "${pv_out}" | grep -q 'RESULT'
+    if printf '%s\n' "${pv_out}" | grep -q 'RESULT.*is false'; then
+      echo "PROVERIF GATE FAILED: ${pv}" >&2
+      exit 1
+    fi
   done
 fi
 

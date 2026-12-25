@@ -17,6 +17,7 @@ std::unique_ptr<mlir::Pass> createRnsCrtEightPrimeLoweringPass();
 std::unique_ptr<mlir::Pass> createSplitKMultiPassLowererPass();
 std::unique_ptr<mlir::Pass> createMinamiOzakiIterativeLoweringPass();
 std::unique_ptr<mlir::Pass> createEpilogueFusionPass();
+std::unique_ptr<mlir::Pass> createFuseMegakernelPass();
 std::unique_ptr<mlir::Pass> createBlockedEllpackSparsePass();
 std::unique_ptr<mlir::Pass> createWavefrontBvhCompactionPass();
 std::unique_ptr<mlir::Pass> createVirtualPadTo64AlignmentPass();

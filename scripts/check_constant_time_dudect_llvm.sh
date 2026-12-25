@@ -6,6 +6,7 @@ FIAT_DIR="${ROOT_DIR}/crypto-zig/src/fiat_generated"
 
 for ll_file in \
   "${FIAT_DIR}/fiat_mersenne61.ll" \
+  "${FIAT_DIR}/fiat_mersenne61_ext2.ll" \
   "${FIAT_DIR}/fiat_gf256.ll" \
   "${FIAT_DIR}/fiat_curve25519.ll"; do
   if grep -E '^[[:space:]]*(br |switch |select )' "${ll_file}" >/dev/null 2>&1; then
