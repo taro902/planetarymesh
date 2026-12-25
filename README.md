@@ -84,17 +84,17 @@ Runtime coordination between browser workers, WebGPU dispatch, and the optional 
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/pipeline_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/pipeline_light.svg">
-    <img src="assets/svg/pipeline_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/architecture_schematic_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/architecture_schematic_light.svg">
+    <img src="assets/svg/architecture_schematic_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline" width="100%">
   </picture>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/sab_map_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/sab_map_light.svg">
-    <img src="assets/svg/sab_map_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer layout" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/sab_register_map_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/sab_register_map_light.svg">
+    <img src="assets/svg/sab_register_map_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer layout" width="100%">
   </picture>
 </p>
 
@@ -122,7 +122,7 @@ On desktop (`1440x900`), the studio cockpit fits inside a single `100vh` frame c
 </p>
 
 <p align="center">
-  <img src="assets/media/live_terminal_audit.gif" alt="Terminal execution of PlanetaryMesh static and build audit scripts" width="100%">
+  <img src="assets/media/arch_live_audit.gif" alt="Terminal execution of PlanetaryMesh static and build audit scripts" width="100%">
 </p>
 
 To execute the full local verification suite:
@@ -150,9 +150,9 @@ bash scripts/run_full_audit.sh
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/provers_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/provers_light.svg">
-    <img src="assets/svg/provers_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/verification_ledger_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/verification_ledger_light.svg">
+    <img src="assets/svg/verification_ledger_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
   </picture>
 </p>
 
