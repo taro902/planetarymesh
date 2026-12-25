@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM invariants, and interactive controls", async ({ page }) => {
+test("chromium Dawn SAB 5115904B layout, Studio Dark/Light precision UI, live WASM invariants, and interactive controls", async ({ page }) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const badHttp: string[] = [];
@@ -51,7 +51,7 @@ test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM in
       const probe = document.createElement("canvas");
       probe.width = Math.min(320, Math.max(1, canvas.width));
       probe.height = Math.min(180, Math.max(1, canvas.height));
-      const pctx = probe.getContext("2d");
+      const pctx = probe.getContext("2d", { willReadFrequently: true });
       if (pctx !== null) {
         pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
         const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
@@ -115,8 +115,8 @@ test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM in
   expect(result.hasCl17).toBe(true);
   expect(result.fnvBadges).toBe(true);
   expect(result.rawLeak).toBe(false);
-  expect(result.theme).toBe("neo-paper");
-  expect(result.bodyBg).toBe("rgb(234, 228, 215)");
+  expect(result.theme).toBe("studio-dark");
+  expect(result.bodyBg).toBe("rgb(15, 16, 20)");
 
   expect(result.headerText).not.toContain("PII-Free");
   expect(result.headerText).not.toContain("3D / ASCII Instrument");
@@ -152,7 +152,7 @@ test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM in
     const probe = document.createElement("canvas");
     probe.width = 240;
     probe.height = 140;
-    const pctx = probe.getContext("2d");
+    const pctx = probe.getContext("2d", { willReadFrequently: true });
     if (pctx === null) return 0;
     pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
     const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
@@ -167,7 +167,7 @@ test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM in
     expect(await measureCanvas()).toBeGreaterThan(40);
   }
 
-  await expect(page.locator("[data-render-mode='3d']")).toContainText("CEL");
+  await expect(page.locator("[data-render-mode='3d']")).toContainText("OPT");
   for (const mode of ["ascii", "split", "3d"] as const) {
     await page.locator(`[data-render-mode='${mode}']`).click();
     await page.waitForTimeout(140);
@@ -250,14 +250,14 @@ test("chromium Dawn SAB 5115904B layout, Soft-Ink Neo-Brutalist UI, live WASM in
   await langSel.blur();
 
   await page.keyboard.press("t");
-  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "neo-dark");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(26, 25, 32)");
+  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "studio-light");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(245, 246, 248)");
   await page.keyboard.press("t");
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "gruvbox");
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(29, 32, 33)");
   await page.keyboard.press("t");
-  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "neo-paper");
-  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(234, 228, 215)");
+  await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "studio-dark");
+  expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(15, 16, 20)");
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

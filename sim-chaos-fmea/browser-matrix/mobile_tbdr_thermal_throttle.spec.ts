@@ -48,7 +48,7 @@ test("mobile TBDR clamps 3x DPR viewport <= 1080p, 0 overflow, >= 44px controls,
       const probe = document.createElement("canvas");
       probe.width = 200;
       probe.height = 140;
-      const pctx = probe.getContext("2d");
+      const pctx = probe.getContext("2d", { willReadFrequently: true });
       if (pctx !== null) {
         pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
         const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
@@ -83,8 +83,8 @@ test("mobile TBDR clamps 3x DPR viewport <= 1080p, 0 overflow, >= 44px controls,
   expect(result.innerWidth).toBe(390);
   expect(result.smallControls).toEqual([]);
   expect(result.uniqueRgbColors).toBeGreaterThan(40);
-  expect(result.theme).toBe("neo-paper");
-  expect(result.bodyBg).toBe("rgb(234, 228, 215)");
+  expect(result.theme).toBe("studio-dark");
+  expect(result.bodyBg).toBe("rgb(15, 16, 20)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

@@ -1,15 +1,13 @@
-<p align="center">
-  <img src="assets/svg/hero_neo.svg" alt="PlanetaryMesh browser-native WebGPU LLM inference mesh" width="100%">
-</p>
+<p align="center"><img src="assets/media/hero_orbital.jpg" alt="PlanetaryMesh" width="100%"></p>
 
 <p align="center">
+  <a href="#release-ledger">Release v1.0.0 (6097605)</a> ·
   <a href="#hardware-warning">Hardware Warning</a> ·
   <a href="#visual-architecture">Visual Architecture</a> ·
   <a href="#system-blueprint">System Blueprint</a> ·
   <a href="#try-it-locally">Try It Locally</a> ·
-  <a href="#132-formal-proofs">132 Formal Proofs</a> ·
-  <a href="#hardware-testbed">Hardware Testbed</a> ·
-  <a href="#release-ledger">Release Ledger</a>
+  <a href="#verification-ledger">Verification Ledger</a> ·
+  <a href="#hardware-testbed">Hardware Testbed</a>
 </p>
 
 <a id="hardware-warning"></a>
@@ -41,7 +39,7 @@ PlanetaryMesh removes every third-party runtime dependency from the Rust core an
 - **Zero external Rust dependencies**: `32` acyclic workspace crates checked via [`verify_workspace_dag.py`](scripts/verify_workspace_dag.py), `15` marked `#![forbid(unsafe_code)]`, and enforced by [`verify_source_hygiene.py`](scripts/verify_source_hygiene.py).
 - **Post-quantum transport in Zig**: Single canonical FIPS 203 ML-KEM-768, FIPS 204 ML-DSA-65, and FIPS 205 SLH-DSA-128s with volatile `defer` secret zeroization in [`crypto-zig/`](crypto-zig/), plus 3-hop Sphinx onion framing in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml), passing `34/34` Zig crypto tests.
 - **MLIR fusion and WebGPU proving**: `pm-gir` under [`compiler/pm-gir-mlir/`](compiler/pm-gir-mlir/) targets 5-to-1 operator fusion, paired with `46` Naga-validated WGSL compute shaders and deterministic `FP61` arithmetic.
-- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package; the optional cockpit is `46,494` B Brotli-11 (`0` B headless).
+- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package; the optional cockpit is `46,435` B Brotli-11 (`0` B headless).
 
 <a id="visual-architecture"></a>
 
@@ -50,44 +48,48 @@ PlanetaryMesh removes every third-party runtime dependency from the Rust core an
 <table>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="assets/media/mesh_orbital_globe.gif" alt="Orbital peer mesh routing visualization" width="100%"><br />
+      <img src="assets/media/mesh_orbital_globe.gif" alt="Orbital Peer Mesh" width="100%"><br />
       <strong>Orbital Peer Mesh</strong><br />
-      3-hop Sphinx routing and DAG-BFT quorum overlay across <a href="crates/pm-overlay-p2p/Cargo.toml">pm-overlay-p2p</a>, <a href="crates/pm-rln-dht/Cargo.toml">pm-rln-dht</a>, and <a href="crates/pm-consensus-dag/Cargo.toml">pm-consensus-dag</a>.
+      <a href="crates/pm-overlay-p2p/Cargo.toml">pm-overlay-p2p</a> · <a href="crates/pm-rln-dht/Cargo.toml">pm-rln-dht</a> · <a href="crates/pm-consensus-dag/Cargo.toml">pm-consensus-dag</a>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="assets/media/hyperbolic_poincare_lattice.gif" alt="Poincare hyperbolic lattice visualization" width="100%"><br />
-      <strong>Hyperbolic Poincare Lattice</strong><br />
-      Spatial projection for latent attention and shard distance metrics in <a href="crates/pm-mla-latent/Cargo.toml">pm-mla-latent</a> and <a href="packages/ui-cockpit/shaders/pass_07_hyperbolic_mesh_10k.wgsl">pass_07_hyperbolic_mesh_10k.wgsl</a>.
+      <img src="assets/media/hyperbolic_poincare_lattice.gif" alt="Hyperbolic Poincaré Lattice" width="100%"><br />
+      <strong>Hyperbolic Poincaré Lattice</strong><br />
+      <a href="crates/pm-mla-latent/Cargo.toml">pm-mla-latent</a> · <a href="packages/ui-cockpit/shaders/pass_07_hyperbolic_mesh_10k.wgsl">pass_07_hyperbolic_mesh_10k.wgsl</a>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center" valign="top">
-      <img src="assets/media/latticefold_crystal_stack.gif" alt="Lattice folding proof stack visualization" width="100%"><br />
+      <img src="assets/media/latticefold_crystal_stack.gif" alt="LatticeFold Proof Stack" width="100%"><br />
       <strong>LatticeFold Proof Stack</strong><br />
-      Recursive CCS folding, sumcheck rounds, and lattice PCD commitments in <a href="crates/pm-zk-sumcheck/Cargo.toml">pm-zk-sumcheck</a>, <a href="crates/pm-lattice-pcd/Cargo.toml">pm-lattice-pcd</a>, and <a href="crates/pm-pcd-hypernova/Cargo.toml">pm-pcd-hypernova</a>.
+      <a href="crates/pm-zk-sumcheck/Cargo.toml">pm-zk-sumcheck</a> · <a href="crates/pm-lattice-pcd/Cargo.toml">pm-lattice-pcd</a> · <a href="crates/pm-pcd-hypernova/Cargo.toml">pm-pcd-hypernova</a>
     </td>
     <td width="50%" align="center" valign="top">
-      <img src="assets/media/sab_memory_engine.gif" alt="Zero-copy SharedArrayBuffer memory engine visualization" width="100%"><br />
+      <img src="assets/media/sab_memory_engine.gif" alt="Zero-Copy SAB Memory Engine" width="100%"><br />
       <strong>Zero-Copy SAB Memory Engine</strong><br />
-      Frozen <code>5,115,904</code> B cacheline-aligned rings and triple-buffered planes across <a href="crates/pm-abi/Cargo.toml">pm-abi</a> and <a href="crates/pm-telemetry-lockfree/Cargo.toml">pm-telemetry-lockfree</a>.
+      <a href="crates/pm-abi/Cargo.toml">pm-abi</a> · <a href="crates/pm-telemetry-lockfree/Cargo.toml">pm-telemetry-lockfree</a>
     </td>
   </tr>
 </table>
-
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
 
 <a id="system-blueprint"></a>
 
 ## System Blueprint
 
 <p align="center">
-  <img src="assets/svg/pipeline_neo.svg" alt="Six-layer PlanetaryMesh runtime pipeline" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/pipeline_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/pipeline_light.svg">
+    <img src="assets/svg/pipeline_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline" width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <img src="assets/svg/sab_map_neo.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer layout" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/sab_map_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/sab_map_light.svg">
+    <img src="assets/svg/sab_map_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer layout" width="100%">
+  </picture>
 </p>
 
 ### Cryptographic Soundness, Inference & Wire Bounds
@@ -112,12 +114,8 @@ Payload sizes measured with `brotli -q 11` against current `HEAD` artifacts.
 | `@planetarymesh/browser-shim` | `71,908` B | `12,787` B | `18,432` B | `69.37%` | `21` `.js` files, `0` `ui-cockpit` imports |
 | **Core Combined** (`wasm-release`) | `166,389` B | **`43,027` B** | `370,688` B | **`11.61%`** | Headless runtime floor |
 | **Core Combined** (`ThinLTO Zig`) | `202,503` B | **`51,316` B** | `370,688` B | **`13.84%`** | Zig-linked headless floor |
-| `@planetarymesh/ui-cockpit` | `170,601` B | **`46,494` B** | `49,152` B | `94.59%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
+| `@planetarymesh/ui-cockpit` | `170,151` B | **`46,435` B** | `49,152` B | `94.47%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
 | `SharedArrayBuffer` arena | `5,115,904` B | — | `5,115,904` B | `100.00%` | `1,249` pages x `4,096` B, `CL0..CL31` aligned |
-
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
 
 <a id="try-it-locally"></a>
 
@@ -145,18 +143,14 @@ Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArra
 
 ### 30-Second Interactive Checklist
 
-1. Confirm the three live header LEDs report `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 67 fn` in Mint once cross-origin isolation and the compiled module initialize.
-2. Cycle the 5 interactive lenses (`1`–`5`), toggle `CEL` / `ASCII` / `SPLIT` viewport modes (`[A]`), and press `[T]` to switch between `Neo Paper`, `Neo Dark`, and `Gruvbox`.
+1. Confirm the three live sage header LEDs report `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 67 fn` once cross-origin isolation and the compiled module initialize.
+2. Cycle the 5 interactive lenses (`1`–`5`), toggle `OPT` / `ASCII` / `SPLIT` viewport modes (`[A]`), and press `[T]` to switch between `Studio Dark`, `Studio Light`, and `Gruvbox`.
 3. Press `[V]` to run the live WASM invariant check (`pm_abi_version=1`, `5,115,904` B SAB, `67` exports, FNV-1a torn-frame count `0`, Ajtai `|c| <= 1664`, and spec paths).
 4. Press `[F]` to inject a fault, confirm Q8.24 containment and forensic `FNV64=` export, and verify in the Network tab that headless `@planetarymesh/browser-shim` imports `0` UI modules.
-
-### Live Cockpit (`http://127.0.0.1:4173`)
 
 <p align="center">
   <img src="assets/media/cockpit_live_demo.gif" alt="PlanetaryMesh cockpit running at 127.0.0.1:4173" width="100%">
 </p>
-
-### Local Audit Execution
 
 <p align="center">
   <img src="assets/media/live_terminal_audit.gif" alt="Terminal execution of PlanetaryMesh static and build audit scripts" width="100%">
@@ -180,16 +174,17 @@ pnpm --dir sim-chaos-fmea/browser-matrix test
 bash scripts/run_full_audit.sh
 ```
 
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
-
+<a id="verification-ledger"></a>
 <a id="132-formal-proofs"></a>
 
 ## Verification Evidence and Proof Ledger
 
 <p align="center">
-  <img src="assets/svg/provers_neo.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/provers_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/svg/provers_light.svg">
+    <img src="assets/svg/provers_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
+  </picture>
 </p>
 
 ### Master Verification Matrix
@@ -244,10 +239,6 @@ bash scripts/run_full_audit.sh
 | `Kani+CBMC` | [kani_wire_header_roundtrip.rs](crates/pm-abi/proofs/kani_wire_header_roundtrip.rs) | Wire header encode/decode roundtrip |
 | `EasyCrypt` | [DualLpnPcgAndDpfInd.ec](specs/easycrypt/DualLpnPcgAndDpfInd.ec) | Structural audit only (OCaml pending) |
 
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
-
 <a id="hardware-testbed"></a>
 
 ## Hardware Testbed and Bare-Metal Benchmarks
@@ -270,10 +261,6 @@ PM_STRICT_PROVERS=1 bash scripts/run_full_audit.sh
 - GPU vendor/driver and browser build string (for WebGPU matrix runs)
 - Dudect peak `|t|` score and sample count (`N >= 1,000,000`)
 - Commit SHA under test plus SHA-256 of raw JSON/CSV benchmark logs
-
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
 
 ## Engineering Dossiers
 
@@ -483,10 +470,9 @@ sha256sum rust-toolchain.toml sim-chaos-fmea/browser-matrix/playwright.config.ts
 
 </details>
 
-<p align="center">
-  <img src="assets/svg/divider_neo.svg" alt="" width="100%">
-</p>
+---
 
 <p align="center">
-  Authored by Anonymous Author (Independent Systems Contributor). Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.
+  Authored by Anonymous Author (Independent Systems Contributor). Dual-licensed under Apache-2.0 OR MIT (<a href="LICENSE">LICENSE</a>). Security disclosures: <a href="SECURITY.md">SECURITY.md</a>.<br />
+  Orbital imagery &amp; Earth textures: NASA Expedition 30 &amp; NASA Visible Earth (Public Domain).
 </p>

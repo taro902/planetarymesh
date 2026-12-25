@@ -8,17 +8,18 @@ import { SabTelemetryReader, createEmptyTelemetryFrame, type TelemetryFrame } fr
 import { SabCl13Cl16Reader } from "./sab_cl13_cl16_reader.js";
 import { SabCl17Cl24Reader, writeCl17To24LineWithChecksum } from "./sab_cl17_cl24_reader.js";
 import { createDefaultSafetyCaps, encodeSafetyCapsSpscCommand, SAFETY_LIMITS, type DeviceSafetyCaps } from "./safety_controls.js";
-import { WebGpuCockpitRenderer, type FaultKind } from "./webgpu_cockpit_renderer.js";
+import { WebGpuCockpitRenderer, type FaultKind, type StudioTheme } from "./webgpu_cockpit_renderer.js";
 import type { CockpitLanguage, CockpitMountOptions, CockpitTheme, RenderViewportMode, WasmProbeReport } from "./webgpu_types.js";
 
 const NS = "http:" + "/" + "/www.w3.org/2000/svg";
 const MODES: readonly RenderViewportMode[] = ["3d", "ascii", "split"];
-const THEMES: readonly CockpitTheme[] = ["neo-paper", "neo-dark", "gruvbox"];
+const THEMES: readonly StudioTheme[] = ["studio-dark", "studio-light", "gruvbox"];
 const FKS: readonly FaultKind[] = ["lora", "sybil", "mtu", "thermal"];
-const CHIPS = "help|verify|probe|sab|fault lora|fault sybil|fault mtu|fault thermal|split 0.5|theme neo-dark|theme gruvbox|export|clear".split("|");
+const CHIPS = "help|verify|probe|sab|fault lora|fault sybil|fault mtu|fault thermal|split 0.5|theme studio-light|theme gruvbox|export|clear".split("|");
 const INV_L = "Ajtai |c| <= 1664 | Wire <= 1152 B < 1280 B IPv6 MTU | SAB = 5,115,904 B";
 const SPEC_L = "specs/coq [15] | specs/lean4 [31] | specs/proverif [15] | specs/tla [15] | specs/quint [12] | crates/" + "*" + "/proofs [21 Verus + 23 Kani] | specs/easycrypt [1 structural]";
-const T_MAP: Record<string, CockpitTheme> = { "neo-paper": "neo-paper", paper: "neo-paper", "neo-dark": "neo-dark", dark: "neo-dark", gruvbox: "gruvbox" };
+const pT = (t = ""): StudioTheme | null => t === "studio-dark" || t === "dark" || t === "neo-dark" ? "studio-dark" : t === "studio-light" || t === "light" || t === "neo-paper" || t === "paper" ? "studio-light" : t === "gruvbox" ? t : null;
+type Opts = Omit<CockpitMountOptions, "theme"> & { readonly theme?: CockpitTheme | StudioTheme };
 const SECS: [string, string, string][] = [
   ["cl0-cl12", "128B CL", "CL0-CL2 Planes:R/M/W,Epoch,SPSC Occ|CL3-CL4 Sched:FR Head,Anomaly,Quantum|CL5-CL8 Ext:ZK Bytes,JIT us,DAG Wave,OLIA cwnd|CL9-CL12 Core:MAC OK,IVC Folds,MoE Batch,PoST OK"],
   ["cl13-cl16", "4 CL", "CL13 PCG-MPC:Parties,MAC OK,Aborts|CL14 HyperNova:Leaves,Proof B,Folds|CL15 Ternary KV:KV Used,Barriers,Wt Red.|CL16 PQ-Onion:ML-KEM,Peeled,FEC Rec"],
@@ -44,7 +45,7 @@ export class PlanetaryMeshCockpitApp {
   private readonly r13: SabCl13Cl16Reader; private readonly r17: SabCl17Cl24Reader; private readonly scr: FlightRecorderScrubber;
   private readonly hl: boolean; private readonly cam: OrbitCameraState; private readonly caps: DeviceSafetyCaps;
   private readonly onP: (() => Promise<WasmProbeReport>) | null;
-  private lang: CockpitLanguage; private theme: CockpitTheme; private lens: LensId = 0; private rM: RenderViewportMode = "3d";
+  private lang: CockpitLanguage; private theme: StudioTheme; private lens: LensId = 0; private rM: RenderViewportMode = "3d";
   private sim: boolean; private conO = false; private wR: WasmProbeReport;
   private bC = 300; private mA = 16384; private spR = 0.5; private fps = 60; private fK: FaultKind = "";
   private root: HTMLDivElement | null = null; private cvC: HTMLDivElement | null = null; private cvE: HTMLCanvasElement | null = null;
@@ -59,10 +60,10 @@ export class PlanetaryMeshCockpitApp {
   private lx = 0; private ly = 0; private px = 0.5; private py = 0.5; private pOn = false;
   private kFn: ((ev: KeyboardEvent) => void) | null = null; private pUp: (() => void) | null = null;
 
-  public constructor(opts: CockpitMountOptions) {
+  public constructor(opts: Opts) {
     this.ct = opts.container; this.i32 = new Int32Array(opts.sab);
     this.atm = typeof SharedArrayBuffer === "function" && opts.sab instanceof SharedArrayBuffer;
-    this.hl = opts.headless === true; this.lang = opts.language ?? "en"; this.theme = opts.theme ?? "neo-paper";
+    this.hl = opts.headless === true; this.lang = opts.language ?? "en"; this.theme = pT(opts.theme) ?? "studio-dark";
     this.sim = opts.seedDemoTelemetry !== false; this.onP = opts.onProbeWasm ?? null;
     this.wR = opts.wasmReport ?? { loaded: false, sharedMemory: false, abiVersion: 0, sabTotalBytes: 0, exportFunctionCount: 0, kvHandoffOk: false, titForTatBps: 0, dpfTargetEval: 0, note: "Not loaded" };
     this.ren = new WebGpuCockpitRenderer(this.hl, opts.shaderBaseUrl ?? "/shaders");
@@ -117,7 +118,7 @@ export class PlanetaryMeshCockpitApp {
     this.cLg.scrollTop = this.cLg.scrollHeight;
   }
   private setM(m: RenderViewportMode) { this.rM = m; this.drawLbl(); this.drawDom(); }
-  private setT(th: CockpitTheme) { this.theme = th; this.root?.setAttribute("data-theme", th); sa(document.documentElement, "data-theme", th); this.drawLbl(); }
+  private setT(th: StudioTheme) { this.theme = th; this.root?.setAttribute("data-theme", th); sa(document.documentElement, "data-theme", th); this.drawLbl(); }
   private cycT() { this.setT(THEMES[(THEMES.indexOf(this.theme) + 1) % 3]); }
   private openC(open: boolean) { this.conO = open; if (this.cDr) this.cDr.hidden = !open; this.drawLbl(); }
   private wFmt(r: WasmProbeReport) { return "pm_abi_version=" + r.abiVersion + " pm_sab_total_bytes=" + r.sabTotalBytes + " exports=" + r.exportFunctionCount + " shared=" + r.sharedMemory + " KV=" + (r.kvHandoffOk ? "OK" : "ERR") + " DPF=" + r.dpfTargetEval + " TfT=" + r.titForTatBps + " (" + (r.probeUs ?? 0) + "us)"; }
@@ -135,14 +136,14 @@ export class PlanetaryMeshCockpitApp {
     const [op = "", arg = ""] = cmd.toLowerCase().split(/\s+/), u = (m: string) => this.lg("usage: " + m, "err");
     if (op === "verify") return void (await this.runVerify());
     this.lg("$ " + cmd, "cmd");
-    if (op === "help") this.lg("cmds: " + CHIPS.join(" | ") + " | lens 1..5 | mode cel|3d|ascii|split | theme neo-paper|neo-dark|gruvbox");
+    if (op === "help") this.lg("cmds: " + CHIPS.join(" | ") + " | lens 1..5 | mode opt|cel|3d|ascii|split | theme studio-dark|studio-light|gruvbox");
     else if (op === "probe") await this.probe(), this.lg((this.wR.loaded ? "wasm=OK " : "wasm=OFF ") + this.wFmt(this.wR), this.wR.loaded ? "ok" : "warn");
     else if (op === "sab" || op === "cl17") this.x17().forEach((c, i) => this.lg("CL" + (17 + i) + " 0x" + (c.magic >>> 0).toString(16).toUpperCase().padStart(8, "0") + " fnv=" + (c.checksumOk ? "OK" : "TORN") + " valid=" + c.valid, c.checksumOk ? "ok" : "err"));
     else if (op === "fault") this.injectChaosFault(FKS.includes(arg as FaultKind) ? arg as FaultKind : ""), this.lg("FAULT [" + this.fK.toUpperCase() + "] #" + this.flt + " Q8.24 contained", "err");
     else if (op === "split") { const v = Number.parseFloat(arg); if (Number.isFinite(v)) this.spR = clp(v, 0.15, 0.85); this.setM("split"); this.lg("split -> " + this.spR.toFixed(2), "ok"); }
     else if (op === "lens") { const n = Number.parseInt(arg, 10); if (n >= 1 && n <= 5) (this.lens = (n - 1) as LensId), this.drawLbl(), this.lg("lens -> " + arg, "ok"); else u("lens 1..5"); }
-    else if (op === "mode") { const m: RenderViewportMode | null = arg === "cel" || arg === "3d" ? "3d" : arg === "ascii" || arg === "split" ? arg : null; if (m) this.setM(m), this.lg("mode -> " + m, "ok"); else u("mode cel|3d|ascii|split"); }
-    else if (op === "theme") { const nt = T_MAP[arg]; if (nt) this.setT(nt), this.lg("theme -> " + nt, "ok"); else u("theme neo-paper|neo-dark|gruvbox"); }
+    else if (op === "mode") { const m: RenderViewportMode | null = arg === "opt" || arg === "cel" || arg === "3d" ? "3d" : arg === "ascii" || arg === "split" ? arg : null; if (m) this.setM(m), this.lg("mode -> " + (m === "3d" ? "opt" : m), "ok"); else u("mode opt|cel|3d|ascii|split"); }
+    else if (op === "theme") { const nt = pT(arg); if (nt) this.setT(nt), this.lg("theme -> " + nt, "ok"); else u("theme " + THEMES.join("|")); }
     else if (op === "export") this.lg("exported FNV64=" + this.doExp(), "ok");
     else if (op === "clear") { while (this.cLg?.firstChild) this.cLg.removeChild(this.cLg.firstChild); }
     else this.lg("unknown: " + op, "err");
@@ -152,7 +153,7 @@ export class PlanetaryMeshCockpitApp {
     if (this.sim) this.seed(); this.t0 = this.tL = performance.now();
     const root = el("div", "r", undefined, undefined, "data-pm-cockpit", "v2"), hd = el("header", "pm-header", root), br = el("div", "fl", hd), st = el("div", "st", br), svg = document.createElementNS(NS, "svg");
     sa(root, "data-theme", this.theme); sa(document.documentElement, "data-theme", this.theme); sa(svg, "viewBox", "0 0 24 24"); sa(svg, "class", "lg"); sa(svg, "aria-hidden", "true");
-    for (const [t, spec] of [["circle", "cx=12,cy=12,r=9.5,fill=none,stroke=currentColor,stroke-width=2"], ["ellipse", "cx=12,cy=12,rx=4.2,ry=9.5,fill=none,stroke=currentColor,stroke-width=1.4"], ["circle", "cx=12,cy=12,r=3,fill=#E86A42"]]) { const n = document.createElementNS(NS, t); spec.split(",").forEach((kv) => { const [k, v] = kv.split("="); sa(n, k, v); }); svg.appendChild(n); }
+    for (const [t, spec] of [["circle", "cx=12,cy=12,r=9.5,fill=none,stroke=currentColor,stroke-width=1.4"], ["ellipse", "cx=12,cy=12,rx=4.2,ry=9.5,fill=none,stroke=currentColor,stroke-width=1.1"], ["circle", "cx=12,cy=12,r=2.8,fill=#E5A54B"]]) { const n = document.createElementNS(NS, t); spec.split(",").forEach((kv) => { const [k, v] = kv.split("="); sa(n, k, v); }); svg.appendChild(n); }
     st.appendChild(svg); this.ttl = el("h1", "tt", st);
     const pl = el("div", "pm-pills", br); this.pl = [0, 1, 2].map(() => el("span", "pl", pl));
     const ac = el("div", "fl ac", hd), B = this.bt;
@@ -162,7 +163,7 @@ export class PlanetaryMeshCockpitApp {
     B.thm = mkB(ac, "b", "", "T", false, undefined, "data-pm-theme-btn", "1");
     const ws = el("div", "ws", root), stg = el("div", "col", ws), tb = el("div", "rw wr", stg), tabs = el("nav", "ts", tb), mr = el("div", "mr", tb);
     this.lB = COCKPIT_LENSES.map((ln) => { const b = mkB(tabs, "t", "", ln.hotkey, false, undefined, "data-lens", S(ln.id)); on(b.e, "click", () => ((this.lens = ln.id), this.drawLbl())); return b; });
-    this.mB = MODES.map((m) => { const b = mkB(mr, "mb", m === "3d" ? "CEL" : m.toUpperCase(), m === "split" ? "A" : undefined, false, undefined, "data-render-mode", m); on(b.e, "click", () => this.setM(m)); return b; });
+    this.mB = MODES.map((m) => { const b = mkB(mr, "mb", m === "3d" ? "OPT" : m.toUpperCase(), m === "split" ? "A" : undefined, false, undefined, "data-render-mode", m); on(b.e, "click", () => this.setM(m)); return b; });
     B.rst = mkB(mr, "mb", "Reset", "R", false, undefined, "data-pm-reset-cam", "1");
     const cc = el("div", "bx cc", stg), cv = el("canvas", "cv", cc, undefined, "data-pm-canvas", "active");
     this.hud = el("div", "hd m", cc); this.cvE = cv; this.bindCv(cv);
@@ -258,13 +259,13 @@ export class PlanetaryMeshCockpitApp {
   private drawLbl() {
     const s = getCockpitStrings(this.lang), B = this.bt, iso = (globalThis as Record<string, unknown>).crossOriginIsolated === true, wOk = this.wR.loaded && this.wR.exportFunctionCount === 67;
     this.ttl && (this.ttl.textContent = s.title), [[iso ? "COOP/COEP" : "COOP/COEP Off", iso ? "ok" : "warn"], ["SAB 5.1 MiB", this.atm ? "ok" : "warn"], [wOk ? "WASM 67 fn" : "WASM Standby", wOk ? "ok" : "warn"]].forEach(([t, tn], i) => this.pl[i] && ((this.pl[i].textContent = t), sa(this.pl[i], "data-tone", tn)));
-    for (const [k, t, act, led] of [["ver", s.verifyBtn], ["sim", this.sim ? s.simulateOnBtn : s.simulateOffBtn, this.sim, this.sim ? "ok" : "off"], ["orb", this.cam.autoOrbit ? s.orbitOnBtn : s.orbitOffBtn, this.cam.autoOrbit, this.cam.autoOrbit ? "on" : "off"], ["flt", s.injectFaultBtn], ["prb", s.probeWasmBtn], ["con", s.consoleBtn, this.conO, this.conO ? "on" : "off"], ["thm", this.theme === "neo-paper" ? s.themeNeoPaperBtn : this.theme === "neo-dark" ? s.themeNeoDarkBtn : s.themeGruvboxBtn], ["rst", s.resetCamBtn], ["run", s.consoleRunBtn], ["pau", this.scr.isPaused() ? s.resumeBtn : s.pauseBtn], ["bak", s.stepBackBtn], ["fwd", s.stepFwdBtn], ["inc", s.prevIncidentBtn], ["exp", s.exportForensicBtn]] as [string, string, boolean?, string?][]) { const b = B[k]; b && ((b.l.textContent = t), act !== undefined && sa(b.e, "data-active", S(act)), led && sa(b.e, "data-led", led)); }
+    for (const [k, t, act, led] of [["ver", s.verifyBtn], ["sim", this.sim ? s.simulateOnBtn : s.simulateOffBtn, this.sim, this.sim ? "ok" : "off"], ["orb", this.cam.autoOrbit ? s.orbitOnBtn : s.orbitOffBtn, this.cam.autoOrbit, this.cam.autoOrbit ? "on" : "off"], ["flt", s.injectFaultBtn], ["prb", s.probeWasmBtn], ["con", s.consoleBtn, this.conO, this.conO ? "on" : "off"], ["thm", this.theme === "studio-dark" ? s.themeStudioDarkBtn : this.theme === "studio-light" ? s.themeStudioLightBtn : s.themeGruvboxBtn], ["rst", s.resetCamBtn], ["run", s.consoleRunBtn], ["pau", this.scr.isPaused() ? s.resumeBtn : s.pauseBtn], ["bak", s.stepBackBtn], ["fwd", s.stepFwdBtn], ["inc", s.prevIncidentBtn], ["exp", s.exportForensicBtn]] as [string, string, boolean?, string?][]) { const b = B[k]; b && ((b.l.textContent = t), act !== undefined && sa(b.e, "data-active", S(act)), led && sa(b.e, "data-led", led)); }
     this.evN[0] && (this.evN[0].textContent = s.scrubberHeading), [s.lens0, s.lens1, s.lens2, s.lens3, s.lens4].forEach((t, i) => ((this.lB[i].l.textContent = t), sa(this.lB[i].e, "data-active", S(i === this.lens)))), [s.mode3d, s.modeAscii, s.modeSplit].forEach((t, i) => ((this.mB[i].l.textContent = t), sa(this.mB[i].e, "data-active", S(MODES[i] === this.rM)))), [s.secCoreRuntime, s.secProtocolCl13Cl16, s.secExtendedCl17Cl24, s.secSafetyControls].forEach((t, i) => (this.sS[i].textContent = t));
   }
   private drawDom() {
     const s = getCockpitStrings(this.lang); this.r0.readInto(this.f0);
     const f = this.f0, { cl13: a, cl14: b, cl15: d, cl16: e } = this.r13.pollZeroAlloc(), { cl17: c7, cl18: c8, cl19: c9, cl20: c0, cl21: c1, cl22: c2, cl23: c3, cl24: c4 } = this.r17.pollZeroAlloc(), g = this.ren.getGovernor().snapshot(), ev = this.scr.readCurrentZeroAlloc(), hw = this.ren.getBackendStatus() === "webgpu_hw_ts";
-    this.hud && (this.hud.textContent = ([s.lens0, s.lens1, s.lens2, s.lens3, s.lens4][this.lens] ?? "") + " | " + (hw ? "" : "~") + g.totalGpuUs.toFixed(1) + (hw ? " us | " : " us est | ") + g.agentCount + " agents | " + (this.rM === "3d" ? "CEL" : this.rM.toUpperCase()));
+    this.hud && (this.hud.textContent = ([s.lens0, s.lens1, s.lens2, s.lens3, s.lens4][this.lens] ?? "") + " | " + (hw ? "" : "~") + g.totalGpuUs.toFixed(1) + (hw ? " us | " : " us est | ") + g.agentCount + " agents | " + (this.rM === "3d" ? "OPT" : this.rM.toUpperCase()));
     const put = (arr: Card[], rows: [boolean, (string | number)[], number, string, string?, string?][]) => rows.forEach(([ok, vs, pc, tn, ot = "OK", bt = "IDLE"], i) => { const c = arr[i]; if (!c) return; (c.b.textContent = ok ? ot : bt), sa(c.b, "data-tone", ot === "FNV OK" ? (ok ? "ok" : bt === "TORN" ? "err" : "warn") : ok ? "ok" : "warn"), vs.forEach((v, j) => (c.v[j].textContent = S(v))), (c.br.style.width = clp(M.round(pc), 4, 100) + "%"), sa(c.br, "data-tone", tn); });
     const occ = (f.spscWriteHead - f.spscReadTail) >>> 0, fx = (c: { valid: boolean; checksumOk: boolean }, u: string | number, v: string | number, pc: number, tn: string): [boolean, (string | number)[], number, string, string, string] => [c.valid && c.checksumOk, [u, v], pc, tn, "FNV OK", c.checksumOk ? "IDLE" : "TORN"];
     put(this.cs[0], [[f.validBase, ["P" + f.activePlane + "/P" + f.readyPlane + "/P" + f.writePlane, f.epoch, occ + "/4096"], occ / 1.28, "aqa"], [!f.frAnomalyFlag, [f.frWriteHead, f.frAnomalyFlag ? "ACTIVE" : "NONE", f.computeQuantumUs + " us"], g.totalGpuUs / 3, f.frAnomalyFlag ? "red" : "ok", "SYNC", "FAULT"], [f.validCl5, [f.zkProofBytes + " B", f.jitCompileUs + " us", f.dagCommittedWave, M.round(f.oliaCwndBytes / 1024) + " KiB"], f.zkProofBytes / 327.68, "blu"], [f.validCl9, [f.mpcMacChecksPassed, f.ivcTreeFolds, f.moeBatchesRouted, f.postPassed], 72 + (f.epoch % 22), "ok"]]);
@@ -289,4 +290,4 @@ export class PlanetaryMeshCockpitApp {
   }
   public unmount(): void { this.raf && typeof cancelAnimationFrame !== "undefined" && (cancelAnimationFrame(this.raf), (this.raf = 0)), this.kFn && (window.removeEventListener("keydown", this.kFn), (this.kFn = null)), this.pUp && (window.removeEventListener("pointerup", this.pUp), (this.pUp = null)), this.fTm && (window.clearTimeout(this.fTm), (this.fTm = 0)), this.ren.destroy(), this.root?.parentNode === this.ct && this.ct.removeChild(this.root), (this.root = null); }
 }
-export async function mountPlanetaryMeshCockpit(o: CockpitMountOptions): Promise<PlanetaryMeshCockpitApp> { const a = new PlanetaryMeshCockpitApp(o); await a.mount(); return a; }
+export async function mountPlanetaryMeshCockpit(o: Opts): Promise<PlanetaryMeshCockpitApp> { const a = new PlanetaryMeshCockpitApp(o); await a.mount(); return a; }

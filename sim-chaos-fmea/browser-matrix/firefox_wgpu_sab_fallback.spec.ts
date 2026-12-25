@@ -36,7 +36,7 @@ test("firefox non-COOP SAB fallback, 1000us RFP midpoint estimator bounds, and l
       const probe = document.createElement("canvas");
       probe.width = 240;
       probe.height = 140;
-      const pctx = probe.getContext("2d");
+      const pctx = probe.getContext("2d", { willReadFrequently: true });
       if (pctx !== null) {
         pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
         const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
@@ -64,8 +64,8 @@ test("firefox non-COOP SAB fallback, 1000us RFP midpoint estimator bounds, and l
   expect(metrics.coarseErr).toBeCloseTo(0.125, 6);
   expect(metrics.fineErr).toBeCloseTo(0.025, 6);
   expect(metrics.uniqueRgbColors).toBeGreaterThan(40);
-  expect(metrics.theme).toBe("neo-paper");
-  expect(metrics.bodyBg).toBe("rgb(234, 228, 215)");
+  expect(metrics.theme).toBe("studio-dark");
+  expect(metrics.bodyBg).toBe("rgb(15, 16, 20)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

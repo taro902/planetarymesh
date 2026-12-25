@@ -50,7 +50,7 @@ test("webkit WebCrypto non-extractable identity, WebLock lease, and live cockpit
       const probe = document.createElement("canvas");
       probe.width = 240;
       probe.height = 140;
-      const pctx = probe.getContext("2d");
+      const pctx = probe.getContext("2d", { willReadFrequently: true });
       if (pctx !== null) {
         pctx.drawImage(canvas, 0, 0, probe.width, probe.height);
         const img = pctx.getImageData(0, 0, probe.width, probe.height).data;
@@ -78,8 +78,8 @@ test("webkit WebCrypto non-extractable identity, WebLock lease, and live cockpit
   expect(check.opfsLeafBytes).toBe(286720);
   expect(check.opfsWireSymbols).toBe(256);
   expect(check.uniqueRgbColors).toBeGreaterThan(40);
-  expect(check.theme).toBe("neo-paper");
-  expect(check.bodyBg).toBe("rgb(234, 228, 215)");
+  expect(check.theme).toBe("studio-dark");
+  expect(check.bodyBg).toBe("rgb(15, 16, 20)");
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(badHttp).toEqual([]);

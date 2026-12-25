@@ -10,9 +10,10 @@ import { PASS_BUDGETS_US, PASS_COUNT, TimestampGovernor, type GovernorSnapshot }
 import type { CockpitTheme, GpuBufferLike, GpuCanvasContextLike, GpuDeviceLike, GpuNavigatorEntryLike, RenderViewportMode } from "./webgpu_types.js";
 
 export type RendererBackendStatus = "webgpu_hw_ts" | "webgpu_ts_pending" | "fallback_2d" | "headless";
+export type StudioTheme = "studio-dark" | "studio-light" | "gruvbox";
 export type FaultKind = "" | "lora" | "sybil" | "mtu" | "thermal";
 export interface RendererRenderInput {
-  readonly lensId: LensId; readonly theme: CockpitTheme; readonly camera: OrbitCameraState;
+  readonly lensId: LensId; readonly theme: CockpitTheme | StudioTheme; readonly camera: OrbitCameraState;
   readonly pointerXNorm: number; readonly pointerYNorm: number; readonly pointerActive: boolean;
   readonly paused: boolean; readonly cl0To12: TelemetryFrame; readonly cl13To16: Cl13ToCl16Snapshot;
   readonly cl17To24: Cl17ToCl24Snapshot; readonly scrubberSlot: number;
@@ -33,15 +34,11 @@ type Sc = { l: N8[]; q: Q14[]; p: number[][]; t: LB[]; gR: number; gX: number; g
 const M = Math, PI = M.PI, T = PI * 2, P = projectPoint, mn = M.min, mx = M.max, sn = M.sin, cs = M.cos, flr = M.floor, rnd = M.round, hyp = M.hypot;
 const cl = (v: number, a = 0, b = 1): number => (Number.isFinite(v) ? mx(a, mn(b, v)) : a);
 const rd = (d: number): number => (d * PI) / 180;
-const PL: Record<CockpitTheme, string[]> = {
-  "neo-paper": "#1A191F|#55505E|#C8BFA9|#1A191F|#1A191F|#F2C94C|#5E50D6|#DDD6FE|#E86A42|#28B463|#C93B2B|#F5F1E8|#E2DCCD|#74C69D|#C4CEF5|#1A191F".split("|"),
-  "neo-dark": "#EFEAE0|#A7A1B5|#292736|#4A475C|#0B0A0F|#F2C94C|#8B7EF0|#C4B5FD|#F07152|#43C67D|#F06454|#24232D|#141319|#3E7C5C|#2A2E47|#0B0A0F".split("|"),
-  gruvbox: "#EBDBB2|#A89984|#32302F|#504945|#0E1011|#FABD2F|#83A598|#D3869B|#FE8019|#B8BB26|#FB4934|#282828|#141617|#4E5E42|#26353A|#0E1011".split("|"),
-};
-const AP: Record<CockpitTheme, string[]> = {
-  "neo-paper": "#1A191F|#4A4554|#8B8370|#4A4554|#1A191F|#8F6400|#3B3199|#5546A6|#B8421E|#187D44|#9E1C14|#F5F1E8|#E2DCCD|#187D44|#3B3199|#1A191F".split("|"),
-  "neo-dark": PL["neo-dark"],
-  gruvbox: PL.gruvbox,
+const nTh = (t: CockpitTheme | StudioTheme): StudioTheme => (t === "studio-light" || t === "neo-paper" ? "studio-light" : t === "gruvbox" ? t : "studio-dark");
+const PL: Record<StudioTheme, string[]> = {
+  "studio-dark": "#ECEEF2|#8C919F|#1B1F29|#2A2F3D|#050608|#E5A54B|#5E9BFF|#3A4254|#E5A54B|#3FBF7F|#E5534B|#14171E|#0A0B0E|#2E5947|#152236|#455068".split("|"),
+  "studio-light": "#14161B|#5C6270|#D8DCE4|#C5CBD6|#14161B|#B87518|#2563EB|#8E9BB2|#B87518|#1E8E5A|#C93B2B|#FFFFFF|#ECEEF2|#7BA693|#BDD0E8|#7F8A9E".split("|"),
+  gruvbox: "#EBDBB2|#A89984|#26292B|#3C3836|#0B0D0E|#FABD2F|#83A598|#504945|#FE8019|#B8BB26|#FB4934|#232424|#141617|#4B5E42|#203036|#665C54".split("|"),
 };
 const PP: [number, number, string][] = [[38,-122,"SFO"],[41,-74,"NYC"],[52,0,"LON"],[50,9,"FRA"],[36,140,"TYO"],[1,104,"SIN"],[-34,151,"SYD"],[-24,-47,"GRU"],[-26,28,"JNB"],[19,73,"BOM"],[38,127,"ICN"],[52,5,"AMS"],[47,9,"ZRH"],[44,-79,"YYZ"],[39,-78,"IAD"],[30,31,"CAI"]];
 const LC = "L1 POINCARE|L2 EARTH|L3 LATTICE|L4 SAB-5.1M|L5 CHAOS-8CH".split("|");
@@ -62,17 +59,16 @@ const CT: V3[][] = CE.split(" ").map((s) => {
   return o;
 });
 const pv = (b: ProjBasis, p: V3, o: number[]) => P(b, p[0], p[1], p[2], o);
-const aq = (s: Sc, co: number, fa: number, sc: number, sa: number, zb = 0, lw = 1.4) => s.q.push([A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1], (A[2] + B[2] + C[2] + D[2]) * 0.25 + zb, co, fa, sc, sa, lw]);
-const pq = (s: Sc, b: ProjBasis, p0: V3, p1: V3, p2: V3, p3: V3, co: number, fa: number, sc = 15, sa = 1, zb = 0, lw = 1.4) => { pv(b, p0, A); pv(b, p1, B); pv(b, p2, C); pv(b, p3, D); aq(s, co, fa, sc, sa, zb, lw); };
+const aq = (s: Sc, co: number, fa: number, sc: number, sa: number, zb = 0, lw = 0.85) => s.q.push([A[0], A[1], B[0], B[1], C[0], C[1], D[0], D[1], (A[2] + B[2] + C[2] + D[2]) * 0.25 + zb, co, fa, sc, sa, lw]);
+const pq = (s: Sc, b: ProjBasis, p0: V3, p1: V3, p2: V3, p3: V3, co: number, fa: number, sc = 15, sa = 0.72, zb = 0, lw = 0.85) => { pv(b, p0, A); pv(b, p1, B); pv(b, p2, C); pv(b, p3, D); aq(s, co, fa, sc, sa, zb, lw); };
 const ln = (s: Sc, a: number[], b: number[], co: number, w: number, al: number, z?: number) => s.l.push([a[0], a[1], b[0], b[1], z ?? (a[2] + b[2]) * 0.5, co, w, al]);
 const l3 = (s: Sc, b: ProjBasis, p0: V3, p1: V3, co: number, w: number, al: number, z?: number) => { pv(b, p0, A); pv(b, p1, B); ln(s, A, B, co, w, al, z); };
 const crv = (s: Sc, b: ProjBasis, fn: (u: number) => V3, n: number, co: number, w: number, al: (z: number) => number, z0?: number) => {
   for (let k = 0, lx = 0, ly = 0; k <= n; k++) { pv(b, fn(k / n), A); if (k) s.l.push([lx, ly, A[0], A[1], z0 ?? A[2], co, w, al(A[2])]); lx = A[0]; ly = A[1]; }
 };
-const nv = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, f: string, k: string, sh: string, lw = 2, o = 3) => {
-  if (o) { c.fillStyle = sh; c.fillRect(x + o, y + o, w, h); }
-  c.fillStyle = f; c.fillRect(x, y, w, h);
-  if (lw) { c.strokeStyle = k; c.lineWidth = lw; c.strokeRect(x, y, w, h); }
+const nv = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, f: string, k: string, r = 5, al = 0.88) => {
+  c.save(); c.globalAlpha = al; c.beginPath(); c.roundRect(x, y, w, h, mn(r, w * 0.5, h * 0.5));
+  c.fillStyle = f; c.fill(); c.globalAlpha = 1; c.strokeStyle = k; c.lineWidth = 1; c.stroke(); c.restore();
 };
 const ar = (c: CanvasRenderingContext2D, x: number, y: number, r: number, col: string, f: boolean, lw = 0, a0 = 0, a1 = T) => {
   c.beginPath(); c.arc(x, y, r, a0, a1);
@@ -109,7 +105,7 @@ export class WebGpuCockpitRenderer {
   private readonly pM = new Float32Array(16); private readonly vM = new Float32Array(16); private readonly vp = new Float32Array(16); private readonly iv = new Float32Array(16); private readonly uD = new Float32Array(48);
   private readonly wf: number[][] = []; private readonly sp: number[][] = []; private readonly pn: R4[] = [];
   private bM = new Uint8Array(0); private cC = new Uint8Array(0); private cZ = new Float32Array(0); private cH = new Uint16Array(0);
-  private dP: CanvasPattern | null = null; private dK = ""; private cw = 640; private ch = 420; private dp = 1; private lr = ""; private dd = false; private tk = 0; private md: RendererBackendStatus;
+  private cw = 640; private ch = 420; private dp = 1; private lr = ""; private dd = false; private tk = 0; private md: RendererBackendStatus;
 
   public constructor(private readonly hl = false, private readonly sB = "/shaders") {
     this.md = hl ? "headless" : "fallback_2d";
@@ -186,29 +182,28 @@ export class WebGpuCockpitRenderer {
     mat4PerspectiveWebGpu(this.pM, 0.82, this.cw / mx(1, this.ch), 0.1, 40); mat4LookAt(this.vM, ex, ey, ez, 0, 0, 0); mat4Mul(this.vp, this.pM, this.vM); mat4Invert(this.iv, this.vp);
     this.uD.set(this.vp, 0); this.uD.set(this.iv, 16); this.uD.set([ex, ey, ez, inp.lensId === 1 ? 0.85 : c.projBlend, this.cw, this.ch, inp.timeSec, this.dp, inp.pointerXNorm, inp.pointerYNorm, inp.lensId, inp.pointerActive ? 1 : 0, this.gv.currentAgentCount(), 0, 0, 0], 32);
     dv.queue.writeBuffer(uB, 0, this.uD); this.ob.buildForLens(inp.lensId, inp.cl0To12); if (this.ob.count > 0) dv.queue.writeBuffer(oB, 0, this.ob.data);
-    const enc = dv.createCommandEncoder(), ts = this.gv.timestampWritesForPass(0), bg = inp.theme === "neo-paper" ? { r: 0.886, g: 0.863, b: 0.804, a: 1 } : { r: 0.078, g: 0.075, b: 0.098, a: 1 }, ca = [{ view: gc.getCurrentTexture().createView(), clearValue: bg, loadOp: "clear" as const, storeOp: "store" as const }];
+    const enc = dv.createCommandEncoder(), ts = this.gv.timestampWritesForPass(0), hx = PL[nTh(inp.theme)][12], ch = (o: number) => parseInt(hx.slice(o, o + 2), 16) / 255, bg = { r: ch(1), g: ch(3), b: ch(5), a: 1 }, ca = [{ view: gc.getCurrentTexture().createView(), clearValue: bg, loadOp: "clear" as const, storeOp: "store" as const }];
     const ps = enc.beginRenderPass(ts ? { colorAttachments: ca, timestampWrites: ts } : { colorAttachments: ca });
     ps.setPipeline?.(this.gP); ps.setBindGroup?.(0, this.gG); ps.draw(3, 1, 0, 0); if (this.ob.count > 0) ps.setPipeline?.(this.oP), ps.setBindGroup?.(0, this.oG), ps.draw(6, this.ob.count, 0, 0);
     ps.end(); this.gv.encodeResolve(enc); dv.queue.submit([enc.finish()]); this.gv.scheduleReadbackNMinus2();
   }
   private paint(k: CanvasRenderingContext2D, inp: RendererRenderInput, fp: number): void {
-    const w = this.cw, h = this.ch, th: CockpitTheme = PL[inp.theme] ? inp.theme : "neo-paper", pal = PL[th], ap = AP[th], m = inp.renderMode ?? "3d";
+    const w = this.cw, h = this.ch, pal = PL[nTh(inp.theme)], m = inp.renderMode ?? "3d";
     const mid = rnd(w * cl(inp.splitRatio ?? 0.5, 0.15, 0.85)), sm = w < 540, lw = sm ? mn(168, w * 0.44) : 206, rw = sm ? mn(176, w * 0.46) : 230;
     const ex: R4[] = [[8, 8, 12 + lw, sm ? 62 : 74], [w - rw - 12, 8, w - 8, sm ? 64 : 78], [8, h - (sm ? 66 : 78), 12 + lw, h - 8], [w - rw - 12, h - (sm ? 56 : 64), w - 8, h - 8]];
     const sc = this.scene(inp, w, h, fp, ex, mid); k.save(); k.scale(this.dp, this.dp);
     const cel = (cm: number): void => {
-      const dk = pal[12] + pal[2];
-      if ((this.dK !== dk || !this.dP) && ((this.dK = dk), typeof document !== "undefined")) { const e = document.createElement("canvas"); e.width = e.height = 20; const ec = e.getContext("2d"); if (ec) { ec.fillStyle = pal[12]; ec.fillRect(0, 0, 20, 20); ec.fillStyle = pal[2]; ec.fillRect(9, 9, 2, 2); this.dP = k.createPattern(e, "repeat"); } }
-      k.fillStyle = this.dP ?? pal[12]; k.fillRect(0, 0, w, h); this.d3(k, sc, w, h, pal, inp, cm, ex);
+      const bg = k.createRadialGradient(w * 0.5, h * 0.46, mn(w, h) * 0.08, w * 0.5, h * 0.5, mx(w, h) * 0.72);
+      bg.addColorStop(0, pal[11]); bg.addColorStop(1, pal[12]); k.fillStyle = bg; k.fillRect(0, 0, w, h); this.d3(k, sc, w, h, pal, inp, cm, ex);
     };
     if (m === "split") {
       k.save(); k.beginPath(); k.rect(0, 0, mid, h); k.clip(); cel(mid); k.restore();
-      k.save(); k.beginPath(); k.rect(mid, 0, w - mid, h); k.clip(); this.dA(k, sc, w, h, ap, inp); k.restore();
-      k.fillStyle = pal[15]; k.fillRect(mid - 1, 0, 2, h); k.font = "800 10px" + MF; k.textAlign = "center"; k.textBaseline = "middle";
-      const lbl = "CEL ◄ | ► ASCII", pw = k.measureText(lbl).width + 18;
-      nv(k, mid - pw * 0.5, 8, pw, 22, pal[11], pal[15], pal[4]); tx(k, lbl, mid, 19, pal[0]);
-      nv(k, mid - 24, h * 0.5 - 13, 48, 26, "#F2C94C", "#1A191F", "#1A191F"); tx(k, "◄ | ►", mid, h * 0.5, "#1A191F");
-    } else if (m === "ascii") this.dA(k, sc, w, h, ap, inp); else cel(-1);
+      k.save(); k.beginPath(); k.rect(mid, 0, w - mid, h); k.clip(); this.dA(k, sc, w, h, pal, inp); k.restore();
+      k.fillStyle = pal[5]; k.fillRect(mid - 0.5, 0, 1, h); k.font = "600 9.5px" + MF; k.textAlign = "center"; k.textBaseline = "middle";
+      const lbl = "OPT ◄ | ► ASCII", pw = k.measureText(lbl).width + 18;
+      nv(k, mid - pw * 0.5, 9, pw, 20, pal[11], pal[3], 10); tx(k, lbl, mid, 19, pal[0]);
+      nv(k, mid - 23, h * 0.5 - 11, 46, 22, pal[11], pal[5], 11); tx(k, "◄ | ►", mid, h * 0.5, pal[5]);
+    } else if (m === "ascii") this.dA(k, sc, w, h, pal, inp); else cel(-1);
     this.dH(k, sc, w, pal, ex, inp, fp); k.restore();
   }
 
@@ -333,63 +328,66 @@ export class WebGpuCockpitRenderer {
 
   private bx(s: Sc, b: ProjBasis, cx: number, cz: number, hw: number, h: number, y0: number, co: number, lw: number): void {
     const v: V3[] = []; for (let i = 0; i < 8; i++) { P(b, cx + (i & 1 ? hw : -hw), y0 + (i & 4 ? h : 0), cz + (i & 2 ? hw : -hw), A); v.push([A[0], A[1], A[2]]); }
-    for (const [f, sh] of [["4576", 1], ["0154", 0.88], ["1375", 0.76], ["3267", 0.82], ["2046", 0.72]] as const) { const a = v[+f[0]], e = v[+f[1]], c = v[+f[2]], d = v[+f[3]]; s.q.push([a[0], a[1], e[0], e[1], c[0], c[1], d[0], d[1], (a[2] + e[2] + c[2] + d[2]) * 0.25, co, sh, 15, 1, lw]); }
+    for (const [f, sh] of [["4576", 1], ["0154", 0.88], ["1375", 0.72], ["3267", 0.78], ["2046", 0.66]] as const) { const a = v[+f[0]], e = v[+f[1]], c = v[+f[2]], d = v[+f[3]]; s.q.push([a[0], a[1], e[0], e[1], c[0], c[1], d[0], d[1], (a[2] + e[2] + c[2] + d[2]) * 0.25, co, sh, 15, 0.55, lw * 0.55]); }
   }
 
   private d3(k: CanvasRenderingContext2D, s: Sc, vw: number, vh: number, pal: string[], inp: RendererRenderInput, mid: number, ex: R4[]): void {
-    const cx0 = s.gR > 0 ? s.gX : vw * 0.5;
-    if (s.rx > 0) k.save(), (k.globalAlpha = pal[12] === "#E2DCCD" ? 0.16 : 0.34), (k.fillStyle = pal[4]), k.beginPath(), k.ellipse(cx0, s.sy, s.rx, s.ry, 0, 0, T), k.fill(), k.restore();
+    const lt = pal[12] === "#ECEEF2", cx0 = s.gR > 0 ? s.gX : vw * 0.5;
+    if (s.rx > 0) k.save(), (k.globalAlpha = lt ? 0.08 : 0.3), (k.fillStyle = pal[4]), k.beginPath(), k.ellipse(cx0, s.sy, s.rx, s.ry, 0, 0, T), k.fill(), k.restore();
     if (s.gR > 0) {
       const f = s.gM === 2, cx = s.gX, cy = s.gY, R = s.gR, bs = f ? pal[14] : pal[7];
-      k.save(), ar(k, cx, cy, R, bs, true), k.beginPath(), k.arc(cx, cy, R, 0, T), k.clip(), ar(k, cx + R * 0.26, cy + R * 0.24, R * 1.02, sd(bs, 0.88), true), ar(k, cx - R * 0.28, cy - R * 0.28, R * 0.65, f ? bs : pal[11], true);
-      if (f) { const c = inp.camera, b = makeProjector(c.yawRad, c.pitchRad, c.distance * 1.18, cx, cy, mn(vw, vh) * 0.71, c.fov); for (const poly of CT) { let vis = 0; k.beginPath(); poly.forEach((pt, i) => { pv(b, pt, A); let px = A[0], py = A[1]; if (A[2] >= 0) vis++; else { const d = hyp(px - cx, py - cy) || 1; px = cx + ((px - cx) / d) * R; py = cy + ((py - cy) / d) * R; } i ? k.lineTo(px, py) : k.moveTo(px, py); }); k.closePath(); if (vis >= 2) (k.fillStyle = pal[13]), k.fill(), (k.strokeStyle = pal[15]), (k.lineWidth = 2), k.stroke(); } }
-      k.restore(), ar(k, cx, cy, R, pal[15], false, 2.2);
+      const sg = k.createRadialGradient(cx - R * 0.34, cy - R * 0.34, R * 0.04, cx, cy, R);
+      sg.addColorStop(0, lt ? pal[11] : sd(bs, 1.8)); sg.addColorStop(0.55, bs); sg.addColorStop(1, sd(bs, lt ? 0.8 : 0.4));
+      k.save(); k.beginPath(); k.arc(cx, cy, R, 0, T); k.fillStyle = sg; k.fill(); k.clip();
+      if (f) { const c = inp.camera, b = makeProjector(c.yawRad, c.pitchRad, c.distance * 1.18, cx, cy, mn(vw, vh) * 0.71, c.fov); for (const poly of CT) { let vis = 0; k.beginPath(); poly.forEach((pt, i) => { pv(b, pt, A); let px = A[0], py = A[1]; if (A[2] >= 0) vis++; else { const d = hyp(px - cx, py - cy) || 1; px = cx + ((px - cx) / d) * R; py = cy + ((py - cy) / d) * R; } i ? k.lineTo(px, py) : k.moveTo(px, py); }); k.closePath(); if (vis >= 2) (k.globalAlpha = lt ? 0.72 : 0.82), (k.fillStyle = pal[13]), k.fill(), (k.globalAlpha = 0.65), (k.strokeStyle = pal[15]), (k.lineWidth = 0.85), k.stroke(); } }
+      const fg = k.createRadialGradient(cx, cy, R * 0.72, cx, cy, R); fg.addColorStop(0, "#0000"); fg.addColorStop(1, pal[6] + "38");
+      k.globalAlpha = 1; k.fillStyle = fg; k.fillRect(cx - R, cy - R, R * 2, R * 2); k.restore(); ar(k, cx, cy, R, pal[f ? 6 : 15], false, 1.1);
     }
     s.q.sort((a, b) => a[8] - b[8]);
-    for (const q of s.q) { k.beginPath(); k.moveTo(q[0], q[1]); k.lineTo(q[2], q[3]); k.lineTo(q[4], q[5]); k.lineTo(q[6], q[7]); k.closePath(); if (q[10] > 0) { const ce = q[10] >= 0.65 && q[12] >= 1; k.globalAlpha = ce ? 1 : q[10]; k.fillStyle = ce && q[10] < 0.95 ? sd(pal[q[9]], q[10]) : pal[q[9]]; k.fill(); } if (q[12] > 0 && q[13] > 0) (k.globalAlpha = q[12]), (k.strokeStyle = pal[q[11]]), (k.lineWidth = q[13]), (k.lineJoin = "round"), k.stroke(); }
+    for (const q of s.q) { k.beginPath(); k.moveTo(q[0], q[1]); k.lineTo(q[2], q[3]); k.lineTo(q[4], q[5]); k.lineTo(q[6], q[7]); k.closePath(); if (q[10] > 0) { const ce = q[10] >= 0.65 && q[12] >= 0.5; k.globalAlpha = ce ? 0.9 : q[10] * 0.82; k.fillStyle = ce && q[10] < 0.95 ? sd(pal[q[9]], q[10]) : pal[q[9]]; k.fill(); } if (q[12] > 0 && q[13] > 0) (k.globalAlpha = mn(0.75, q[12] * 0.75)), (k.strokeStyle = pal[q[11]]), (k.lineWidth = cl(q[13] * 0.65, 0.55, 1.1)), (k.lineJoin = "round"), k.stroke(); }
     s.l.sort((a, b) => a[4] - b[4]); let bk = -1;
-    for (const l of s.l) { if (l[7] < 0.08) continue; const ab = rnd(l[7] * 8), wb = rnd(l[6] * 2), ky = (l[5] << 8) | (wb << 4) | ab; if (ky !== bk) bk !== -1 && k.stroke(), (bk = ky), (k.globalAlpha = ab / 8), (k.strokeStyle = pal[l[5]]), (k.lineWidth = wb / 2), k.beginPath(); k.moveTo(l[0], l[1]), k.lineTo(l[2], l[3]); }
+    for (const l of s.l) { if (l[7] < 0.08) continue; const ab = rnd(l[7] * 8), wb = rnd(cl(l[6] * 0.65, 0.65, 1.25) * 4), ky = (l[5] << 8) | (wb << 4) | ab; if (ky !== bk) bk !== -1 && k.stroke(), (bk = ky), (k.globalAlpha = ab / 8), (k.strokeStyle = pal[l[5]]), (k.lineWidth = wb / 4), k.beginPath(); k.moveTo(l[0], l[1]), k.lineTo(l[2], l[3]); }
     bk !== -1 && k.stroke(), s.p.sort((a, b) => a[2] - b[2]);
-    for (const p of s.p) { const r = mx(1.8, p[3]); k.globalAlpha = p[5], ar(k, p[0], p[1], r, pal[p[4]], true), (p[6] || r >= 2.6) && ar(k, p[0], p[1], r, pal[15], false, 1.5); }
-    k.globalAlpha = 1, (k.font = "800 9.5px" + MF), (k.textBaseline = "middle");
+    for (const p of s.p) { const r = mx(1.6, p[3] * 0.92); k.globalAlpha = p[5], ar(k, p[0], p[1], r, pal[p[4]], true), p[6] && ((k.globalAlpha = 0.65), ar(k, p[0], p[1], r + 1.4, pal[p[4]], false, 0.8)); }
+    k.globalAlpha = 1, (k.font = "600 9.5px" + MF), (k.textBaseline = "middle");
     const pl: R4[] = [...ex];
-    for (const l of s.t) { if (mid > 0 && l[5] === "left" && l[0] > mid - 46) continue; const tw = k.measureText(l[3]).width + 10, q = l[6] === 2, th = q ? 18 : 14, px = mx(3, (44 - tw) * 0.5), r0 = l[5] === "right", c0 = l[5] === "center", bx = cl(l[0] - (r0 ? tw - 4 : c0 ? tw * 0.5 : 4), 6, vw - tw - 6); let by = -1; for (const d of [0, -17, 17, -34, 34]) { const y = l[1] + d - th * 0.5, rc: R4 = [bx - px, y - 1.5, bx + tw + px, y + th + 1.5]; if (y >= 6 && y + th <= vh - 6 && !pl.some((r) => rc[0] < r[2] && rc[2] > r[0] && rc[1] < r[3] && rc[3] > r[1])) { by = y; pl.push(rc); break; } } if (by < 0) continue; l[6] && nv(k, bx, by, tw, th, pal[11], pal[15], pal[4], q ? 2 : 1.2, q ? 2 : 0), tx(k, l[3], bx + (r0 ? tw - 5 : c0 ? tw * 0.5 : 5), by + th * 0.5, pal[l[4]], l[5]); }
-    vw >= 520 && s.rl.forEach(([rx, ry, t0, t1, c0], i) => { if (mid > 0 && i) return; const bx = i ? vw - 130 : 16, by = vh * 0.44 + i * 26; ln2(k, rx, ry, i ? bx : bx + 114, by, pal[15], 1.6), nv(k, bx, by - 15, 114, 30, pal[11], pal[15], pal[4]), tx(k, t0, bx + 7, by - 5, pal[c0], "left", 100), tx(k, t1, bx + 7, by + 7, pal[0], "left", 100); });
+    for (const l of s.t) { if (mid > 0 && l[5] === "left" && l[0] > mid - 46) continue; const tw = k.measureText(l[3]).width + 10, q = l[6] === 2, hh = q ? 18 : 14, px = mx(3, (44 - tw) * 0.5), r0 = l[5] === "right", c0 = l[5] === "center", bx = cl(l[0] - (r0 ? tw - 4 : c0 ? tw * 0.5 : 4), 6, vw - tw - 6); let by = -1; for (const d of [0, -17, 17, -34, 34]) { const y = l[1] + d - hh * 0.5, rc: R4 = [bx - px, y - 1.5, bx + tw + px, y + hh + 1.5]; if (y >= 6 && y + hh <= vh - 6 && !pl.some((r) => rc[0] < r[2] && rc[2] > r[0] && rc[1] < r[3] && rc[3] > r[1])) { by = y; pl.push(rc); break; } } if (by < 0) continue; l[6] && nv(k, bx, by, tw, hh, pal[11], pal[3], 3), tx(k, l[3], bx + (r0 ? tw - 5 : c0 ? tw * 0.5 : 5), by + hh * 0.5, pal[l[4]], l[5]); }
+    vw >= 520 && s.rl.forEach(([rx, ry, t0, t1, c0], i) => { if (mid > 0 && i) return; const bx = i ? vw - 130 : 16, by = vh * 0.44 + i * 26; ln2(k, rx, ry, i ? bx : bx + 114, by, pal[15], 0.9), nv(k, bx, by - 15, 114, 30, pal[11], pal[3]), tx(k, t0, bx + 7, by - 5, pal[c0], "left", 100), tx(k, t1, bx + 7, by + 7, pal[0], "left", 100); });
   }
 
   private dA(k: CanvasRenderingContext2D, s: Sc, vw: number, vh: number, pal: string[], inp: RendererRenderInput): void {
     const cw = vw < 460 ? 6.2 : 6.8, ch = vw < 460 ? 10.6 : 11.4, cols = mx(18, flr((vw - 12) / cw)), rows = mx(12, flr((vh - 12) / ch)), tot = cols * rows, ox = 6, oy = 6;
     this.bM.length < tot && ((this.bM = new Uint8Array(tot)), (this.cC = new Uint8Array(tot)), (this.cZ = new Float32Array(tot)), (this.cH = new Uint16Array(tot)));
-    this.bM.fill(0, 0, tot), this.cC.fill(2, 0, tot), this.cZ.fill(-99, 0, tot), this.cH.fill(0, 0, tot);
+    this.bM.fill(0, 0, tot), this.cC.fill(3, 0, tot), this.cZ.fill(-99, 0, tot), this.cH.fill(0, 0, tot);
     const sb = (px: number, py: number, z: number, col: number): void => { const sx = flr(((px - ox) / cw) * 2), sy = flr(((py - oy) / ch) * 4); if (sx < 0 || sy < 0 || sx >= cols * 2 || sy >= rows * 4) return; const i = (sy >> 2) * cols + (sx >> 1); this.bM[i] |= BR[((sy & 3) << 1) | (sx & 1)], z >= this.cZ[i] && ((this.cZ[i] = z), (this.cC[i] = col)); };
     if (s.gR > 0) for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) { const dx = (ox + (gx + 0.5) * cw - s.gX) / s.gR, dy = (oy + (gy + 0.5) * ch - s.gY) / s.gR, d2 = dx * dx + dy * dy; if (d2 <= 1) { const dz = M.sqrt(1 - d2), nd = mx(0.2, -dx * 0.45 - dy * 0.45 + dz * 0.72), lm = d2 > 0.84, i = gy * cols + gx; this.cZ[i] = dz * 0.4 - 0.5, (this.cC[i] = lm ? (s.gM === 2 ? 8 : 6) : nd > 0.72 ? 9 : 7), (this.cH[i] = RM.charCodeAt(cl(flr(nd * (lm ? 5.6 : 4.2)), 1, 5))); } }
     for (const q of s.q) if (q[10] >= 0.08) { const x0 = mx(0, flr((mn(q[0], q[2], q[4], q[6]) - ox) / cw)), x1 = mn(cols - 1, flr((mx(q[0], q[2], q[4], q[6]) - ox) / cw)), y0 = mx(0, flr((mn(q[1], q[3], q[5], q[7]) - oy) / ch)), y1 = mn(rows - 1, flr((mx(q[1], q[3], q[5], q[7]) - oy) / ch)), cd = RM.charCodeAt(cl(M.ceil(q[10] * 5.2), 1, 5)); for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) { const i = gy * cols + gx; q[8] > this.cZ[i] && iQ(ox + (gx + 0.5) * cw, oy + (gy + 0.5) * ch, q) && ((this.cZ[i] = q[8]), (this.cC[i] = q[9]), (this.cH[i] = cd)); } }
     for (const l of s.l) if (l[7] >= 0.16) { const st = cl(M.ceil(hyp(l[2] - l[0], l[3] - l[1]) / 3), 1, 48); for (let i = 0; i <= st; i++) sb(l[0] + (l[2] - l[0]) * (i / st), l[1] + (l[3] - l[1]) * (i / st), l[4], l[5]); }
     for (const p of s.p) sb(p[0], p[1], p[2] + 0.08, p[4]), p[3] > 2.4 && (sb(p[0] + 2.2, p[1], p[2] + 0.08, p[4]), sb(p[0], p[1] + 2.2, p[2] + 0.08, p[4]), sb(p[0] + 2.2, p[1] + 2.2, p[2] + 0.08, p[4]));
-    (k.fillStyle = pal[12]), k.fillRect(0, 0, vw, vh), (k.strokeStyle = pal[15]), (k.lineWidth = 2), k.strokeRect(2, 2, vw - 4, vh - 4), (k.font = "700 11px ui-monospace, Menlo, Consolas, monospace"), (k.textAlign = "left"), (k.textBaseline = "top");
+    (k.fillStyle = pal[12]), k.fillRect(0, 0, vw, vh), (k.strokeStyle = pal[3]), (k.lineWidth = 1), k.strokeRect(0.5, 0.5, vw - 1, vh - 1), (k.font = "11px monospace"), (k.textAlign = "left"), (k.textBaseline = "top");
     for (let gy = 0; gy < rows; gy++) {
       let rc = -1, rs = 0, bf = ""; const y = oy + gy * ch, fl = (): void => { bf && rc >= 0 && tx(k, bf, ox + rs * cw, y, pal[rc]), (bf = ""); };
       for (let gx = 0; gx < cols; gx++) { const i = gy * cols + gx, cc = this.cH[i] && !this.bM[i] ? this.cH[i] : this.bM[i] ? 0x2800 + this.bM[i] : 0; if (!cc) { bf && (bf += " "); continue; } this.cC[i] !== rc && (fl(), (rc = this.cC[i]), (rs = gx)), (bf += String.fromCharCode(cc)); }
       fl();
     }
-    if (inp.renderMode === "ascii") { k.font = "800 9.5px" + MF, (k.textBaseline = "middle"); for (const l of s.t) if (l[1] > 80 && l[1] < vh - 78 && l[0] > 12 && l[0] < vw - 12) { const tw = k.measureText(l[3]).width + 8, bx = l[5] === "right" ? l[0] - tw + 4 : l[5] === "center" ? l[0] - tw * 0.5 : l[0] - 4; (k.fillStyle = pal[12]), k.fillRect(bx, l[1] - 7, tw, 14), tx(k, l[3], l[0], l[1], pal[0], l[5]); } }
+    if (inp.renderMode === "ascii") { k.font = "600 9.5px" + MF, (k.textBaseline = "middle"); for (const l of s.t) if (l[1] > 80 && l[1] < vh - 78 && l[0] > 12 && l[0] < vw - 12) { const tw = k.measureText(l[3]).width + 8, bx = l[5] === "right" ? l[0] - tw + 4 : l[5] === "center" ? l[0] - tw * 0.5 : l[0] - 4; (k.fillStyle = pal[12]), k.fillRect(bx, l[1] - 7, tw, 14), tx(k, l[3], l[0], l[1], pal[0], l[5]); } }
   }
 
   private dH(k: CanvasRenderingContext2D, s: Sc, w: number, pal: string[], ex: R4[], inp: RendererRenderInput, fp: number): void {
     const sm = w < 540, c = inp.camera, f = inp.cl0To12, p = inp.cl13To16, x = inp.cl17To24, g = this.gv.snapshot(), fl = fp > 0.1 || f.frAnomalyFlag > 0;
-    const [tl, tr, bl, br] = ex, rm = !inp.renderMode || inp.renderMode === "3d" ? "CEL" : inp.renderMode.toUpperCase(), cd = (rc: R4, ac = 3): void => nv(k, rc[0], rc[1], rc[2] - rc[0], rc[3] - rc[1], pal[11], pal[ac], pal[4]);
-    (k.font = (sm ? "700 8.5px" : "700 9.5px") + MF), (k.textBaseline = "top"), (k.textAlign = "left"), cd(tl);
+    const [tl, tr, bl, br] = ex, rm = !inp.renderMode || inp.renderMode === "3d" ? "OPT" : inp.renderMode.toUpperCase(), cd = (rc: R4, ac = 3): void => nv(k, rc[0], rc[1], rc[2] - rc[0], rc[3] - rc[1], pal[11], pal[ac], 6, 0.86);
+    (k.font = (sm ? "600 8.5px" : "600 9.5px") + MF), (k.textBaseline = "top"), (k.textAlign = "left"), cd(tl);
     const tW = tl[2] - tl[0] - 14, eW = mx(4, (tW - 4) / 16);
-    tx(k, LC[inp.lensId] + " | " + (inp.fps ?? 60).toFixed(1) + " FPS", tl[0] + 7, tl[1] + 6, pal[inp.theme === "neo-paper" ? 8 : 5], "left", tW), tx(k, "EP " + f.epoch + " Y" + c.yawRad.toFixed(1) + " P" + c.pitchRad.toFixed(1) + " Z" + c.distance.toFixed(1), tl[0] + 7, tl[1] + (sm ? 18 : 20), pal[0], "left", tW);
-    for (let i = 0; i < 16; i++) { const lv = 0.25 + 0.72 * M.abs(sn(inp.timeSec * 3.8 + i * 0.65)), bh = rnd(lv * (sm ? 16 : 22)); nv(k, tl[0] + 7 + i * eW, tl[3] - 7 - bh, mx(2, eW - 2), bh, pal[lv > 0.8 ? 8 : lv > 0.55 ? 5 : 9], pal[15], pal[4], 1, 0); }
+    tx(k, LC[inp.lensId] + " | " + (inp.fps ?? 60).toFixed(1) + " FPS", tl[0] + 7, tl[1] + 6, pal[5], "left", tW), tx(k, "EP " + f.epoch + " Y" + c.yawRad.toFixed(1) + " P" + c.pitchRad.toFixed(1) + " Z" + c.distance.toFixed(1), tl[0] + 7, tl[1] + (sm ? 18 : 20), pal[0], "left", tW);
+    for (let i = 0; i < 16; i++) { const lv = 0.25 + 0.72 * M.abs(sn(inp.timeSec * 3.8 + i * 0.65)), bh = rnd(lv * (sm ? 16 : 22)); k.fillStyle = pal[lv > 0.8 ? 8 : lv > 0.55 ? 5 : 9]; k.fillRect(tl[0] + 7 + i * eW, tl[3] - 7 - bh, mx(2, eW - 2.5), bh); }
     cd(tr, fl ? 10 : 3); const rW = tr[2] - tr[0] - 14, mk = "ML-KEM #" + p.cl16.mlkemHandshakesOk + " 1152B OK", fc = "FEC K=64/128 REC=" + p.cl16.fecBurstRecoveries;
     (fl ? [["ALERT " + (inp.faultKind || "BYZ").toUpperCase() + " CONTAINED", 10], ["RLN SLASH=" + x.cl22.rlnSybilsSlashed + " CLIP=OK", 8], [mk, 9], [fc, 6]] : [["RX " + mk, 9], ["FOLD 16-ARY d=5 |c|=1075", 6], ["NTT Fp61 " + (x.cl18.lastNttUs || 184) + "us ZERO-DIFF", 0], [fc, 1]]).slice(0, sm ? 3 : 4).forEach(([s0, co], i) => tx(k, s0 as string, tr[0] + 7, tr[1] + 7 + i * (sm ? 14 : 15), pal[co as number], "left", rW));
     cd(bl); const cw = (bl[2] - bl[0] - 18) / 2, ch = (bl[3] - bl[1] - 16) / 2;
-    ["GPU", "SPSC", "KV", "L2"].forEach((lb, i) => { const gx = bl[0] + 6 + (i % 2) * (cw + 6), gy = bl[1] + 6 + (i >> 1) * (ch + 4), d = this.sp[i]; nv(k, gx, gy, cw, ch, pal[12], pal[15], pal[4], 1, 0), tx(k, lb, gx + 3, gy + 2, pal[0], "left", 24), (k.strokeStyle = pal[[9, 6, 8, fl ? 10 : 5][i]]), (k.lineWidth = 1.8), k.beginPath(), d.forEach((v, j) => { const px = gx + 25 + (j / (d.length - 1)) * (cw - 28), py = gy + ch - 3 - v * (ch - 7); j ? k.lineTo(px, py) : k.moveTo(px, py); }), k.stroke(); });
-    s.hx >= 0 && !sm && (ar(k, s.hx, s.hy, 8, pal[fl ? 10 : 8], false, 2), ln2(k, s.hx, s.hy, br[0], br[1] + 10, pal[15], 1.4)), cd(br, fl ? 10 : 8);
+    ["GPU", "SPSC", "KV", "L2"].forEach((lb, i) => { const gx = bl[0] + 6 + (i % 2) * (cw + 6), gy = bl[1] + 6 + (i >> 1) * (ch + 4), d = this.sp[i]; nv(k, gx, gy, cw, ch, pal[12], pal[2], 3, 1), tx(k, lb, gx + 4, gy + 2, pal[1], "left", 24), (k.strokeStyle = pal[[9, 6, 8, fl ? 10 : 5][i]]), (k.lineWidth = 1.25), k.beginPath(), d.forEach((v, j) => { const px = gx + 25 + (j / (d.length - 1)) * (cw - 28), py = gy + ch - 3 - v * (ch - 7); j ? k.lineTo(px, py) : k.moveTo(px, py); }), k.stroke(); });
+    s.hx >= 0 && !sm && (ar(k, s.hx, s.hy, 7, pal[fl ? 10 : 5], false, 1.2), ln2(k, s.hx, s.hy, br[0], br[1] + 10, pal[15], 0.9)), cd(br, fl ? 10 : 3);
     const bW = br[2] - br[0] - 14;
-    tx(k, s.ht || LC[inp.lensId], br[0] + 7, br[1] + 6, pal[fl ? 10 : 8], "left", bW), tx(k, s.hs || rm, br[0] + 7, br[1] + (sm ? 18 : 21), pal[0], "left", bW), tx(k, (this.getBackendStatus() === "webgpu_hw_ts" ? g.totalGpuUs.toFixed(1) + "us" : "~" + g.totalGpuUs.toFixed(0) + "us est") + " | " + g.agentCount + "ag | " + rm, br[0] + 7, br[1] + (sm ? 31 : 36), pal[1], "left", bW);
-    if (!sm && s.aj >= 0) { const cy = this.ch * 0.5, dl = (gx: number, fr: number, v: string, lb: string, co: number): void => (nv(k, gx - 42, cy - 42, 84, 84, pal[11], pal[15], pal[4]), (k.textBaseline = "middle"), ar(k, gx, cy, 31, pal[12], false, 6, PI * 0.75, PI * 2.25), ar(k, gx, cy, 31, pal[co], false, 6, PI * 0.75, PI * (0.75 + 1.5 * fr)), tx(k, v, gx, cy - 5, pal[0], "center", 56), tx(k, lb, gx, cy + 9, pal[1], "center", 56)), fr = cl(s.aj / 1664); dl(58, fr, String(s.aj), "AJTAI", fr > 0.85 ? 10 : fr > 0.65 ? 8 : 9), dl(w - 58, 0.92, "2^-102", "SOUND", 6); }
+    tx(k, s.ht || LC[inp.lensId], br[0] + 7, br[1] + 6, pal[fl ? 10 : 5], "left", bW), tx(k, s.hs || rm, br[0] + 7, br[1] + (sm ? 18 : 21), pal[0], "left", bW), tx(k, (this.getBackendStatus() === "webgpu_hw_ts" ? g.totalGpuUs.toFixed(1) + "us" : "~" + g.totalGpuUs.toFixed(0) + "us est") + " | " + g.agentCount + "ag | " + rm, br[0] + 7, br[1] + (sm ? 31 : 36), pal[1], "left", bW);
+    if (!sm && s.aj >= 0) { const cy = this.ch * 0.5, dl = (gx: number, fr: number, v: string, lb: string, co: number): void => (nv(k, gx - 42, cy - 42, 84, 84, pal[11], pal[3]), (k.textBaseline = "middle"), ar(k, gx, cy, 31, pal[2], false, 3.5, PI * 0.75, PI * 2.25), ar(k, gx, cy, 31, pal[co], false, 3.5, PI * 0.75, PI * (0.75 + 1.5 * fr)), tx(k, v, gx, cy - 5, pal[0], "center", 56), tx(k, lb, gx, cy + 9, pal[1], "center", 56)), fr = cl(s.aj / 1664); dl(58, fr, String(s.aj), "AJTAI", fr > 0.85 ? 10 : fr > 0.65 ? 8 : 9), dl(w - 58, 0.92, "2^-102", "SOUND", 6); }
   }
-  public destroy(): void { this.dd = true, this.drop("destroyed"), (this.cv = this.c2 = this.dP = null); }
+  public destroy(): void { this.dd = true, this.drop("destroyed"), (this.cv = this.c2 = null); }
 }
