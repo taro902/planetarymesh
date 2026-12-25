@@ -376,4 +376,77 @@ mod tests {
             })
         );
     }
+
+    #[test]
+    fn prop_spsc_sequence_rollover_across_u32_max_stress() {
+        let mut rng = 0x595C_0000_FFFF_1234u64;
+        let mut tail = u32::MAX - 5_000;
+        let mut head = tail;
+        for _ in 0..1_024 {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let r = z ^ (z >> 31);
+
+            let Ok(used) = spsc_occupancy(head, tail) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            let Ok(free) = spsc_available_to_write(head, tail) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(used + free, SPSC_RING_CAPACITY);
+            assert_eq!(spsc_is_empty(head, tail), used == 0);
+            assert_eq!(spsc_is_full(head, tail), used == SPSC_RING_CAPACITY);
+
+            let off = spsc_slot_byte_offset(head);
+            assert!(off >= SAB_SPSC_RING_OFFSET);
+            assert!(off + SPSC_RECORD_BYTES <= SAB_SPSC_RING_OFFSET + SAB_SPSC_RING_SIZE);
+
+            if (r & 1) == 0 && free > 0 {
+                let push = ((r >> 1) as usize % free.min(64)) + 1;
+                head = spsc_advance_seq(head, push as u32);
+            } else if used > 0 {
+                let pop = ((r >> 1) as usize % used.min(64)) + 1;
+                tail = spsc_advance_seq(tail, pop as u32);
+            }
+            let overfull = tail.wrapping_add((SPSC_RING_CAPACITY as u32) + 1);
+            assert_eq!(
+                spsc_occupancy(overfull, tail),
+                Err(SpscRingError::CorruptedIndices {
+                    write_head: overfull,
+                    read_tail: tail,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn prop_spsc_record_random_le_roundtrip() {
+        let mut rng = 0x2233_4455_6677_8899u64;
+        for _ in 0..512 {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let v1 = z ^ (z >> 31);
+            let v2 = v1.rotate_left(17) ^ 0xA5A5_5A5A_5A5A_A5A5;
+            let rec = SpscEventRecord {
+                event_kind: (v1 % 20) as u16,
+                flags: (v1 >> 16) as u16,
+                source_worker: (v1 % 8) as u16,
+                severity: (v2 % 8) as u16,
+                timestamp_us: v1,
+                payload_a: v2,
+                payload_b: v1.wrapping_mul(0x5555_5555_5555_5555),
+            };
+            let decoded = SpscEventRecord::from_le_bytes(&rec.to_le_bytes());
+            assert_eq!(decoded, rec);
+            assert_eq!(decoded.decoded_kind().is_some(), rec.event_kind <= 13);
+            assert_eq!(decoded.decoded_worker().is_some(), rec.source_worker <= 4);
+            assert_eq!(decoded.decoded_severity().is_some(), rec.severity <= 4);
+        }
+    }
 }

@@ -8,11 +8,16 @@ namespace mlir::pmgir {
 
 namespace {
 
+constexpr uint32_t kMinWorkgroupSmemBytes = 2048u;
+
 TileScheduleAttr selectOptimalSchedule(MLIRContext *ctx, int64_t m, int64_t n, int64_t k,
                                        HardwareProfileAttr hwProfile) {
   const uint32_t smemBudget =
       hwProfile ? std::min(hwProfile.getMaxSmemBytes(), kPortableWorkgroupSmemLimitBytes)
                 : kPortableWorkgroupSmemLimitBytes;
+  if (smemBudget < kMinWorkgroupSmemBytes) {
+    return TileScheduleAttr{};
+  }
   const bool isTbdr = hwProfile && hwProfile.getIsTbdr();
 
   uint32_t wgM = (m >= 64 && !isTbdr) ? 64u : 32u;
@@ -29,6 +34,9 @@ TileScheduleAttr selectOptimalSchedule(MLIRContext *ctx, int64_t m, int64_t n, i
     wgM /= 2u;
     wgN /= 2u;
     needed = (static_cast<uint64_t>(wgM) * wgK + static_cast<uint64_t>(wgK) * wgN) * 4ULL;
+  }
+  if (needed > smemBudget) {
+    return TileScheduleAttr{};
   }
 
   const uint32_t wgSizeX = (wgN >= 64u) ? 16u : 8u;
@@ -52,17 +60,39 @@ struct PolyhedralThreeLevelTilingPassImpl
   void runOnOperation() override {
     ModuleOp module = getOperation();
     MLIRContext *ctx = &getContext();
+    bool failed = false;
 
     module.walk([&](KernelOp kernel) {
+      if (failed) {
+        return;
+      }
       HardwareProfileAttr hw = kernel.getHwProfileAttr();
+      if (hw && hw.getMaxSmemBytes() < kMinWorkgroupSmemBytes) {
+        kernel.emitOpError("hardware profile max_smem_bytes is below minimum required ")
+            << kMinWorkgroupSmemBytes << " bytes";
+        failed = true;
+        return;
+      }
       kernel.walk([&](GemmOp gemm) {
+        if (failed) {
+          return;
+        }
         if (!gemm.getTileScheduleAttr()) {
           TileScheduleAttr sched =
               selectOptimalSchedule(ctx, gemm.getM(), gemm.getN(), gemm.getK(), hw);
+          if (!sched) {
+            gemm.emitOpError("unable to select polyhedral tile schedule within shared memory budget");
+            failed = true;
+            return;
+          }
           gemm.setTileScheduleAttr(sched);
         }
       });
     });
+
+    if (failed) {
+      signalPassFailure();
+    }
   }
 };
 

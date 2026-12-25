@@ -157,7 +157,27 @@ const Shake256 = struct {
             }
         }
     }
+
+    fn zeroize(self: *Shake256) void {
+        secureZeroU64(&self.st);
+        secureZeroBytes(&self.buf);
+        @as(*volatile usize, &self.pos).* = 0;
+    }
 };
+
+fn secureZeroBytes(buf: []u8) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u8, &buf[i]).* = 0;
+    }
+}
+
+fn secureZeroU64(buf: []u64) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u64, &buf[i]).* = 0;
+    }
+}
 
 fn putBe32(dst: *[4]u8, val: u32) void {
     dst[0] = @truncate(val >> 24);
@@ -199,6 +219,7 @@ fn adrsSetHashOrIndex(adrs: *[32]u8, val: u32) void {
 
 fn hashF(pk_seed: *const [N]u8, adrs: *const [32]u8, m1: *const [N]u8, out: *[N]u8) void {
     var sh = Shake256.init();
+    defer sh.zeroize();
     sh.update(pk_seed);
     sh.update(adrs);
     sh.update(m1);
@@ -222,6 +243,7 @@ fn hashH(
 
 fn hashPrf(pk_seed: *const [N]u8, sk_seed: *const [N]u8, adrs: *const [32]u8, out: *[N]u8) void {
     var sh = Shake256.init();
+    defer sh.zeroize();
     sh.update(pk_seed);
     sh.update(adrs);
     sh.update(sk_seed);
@@ -230,6 +252,7 @@ fn hashPrf(pk_seed: *const [N]u8, sk_seed: *const [N]u8, adrs: *const [32]u8, ou
 
 fn hashPrfMsg(sk_prf: *const [N]u8, opt_rand: *const [N]u8, msg: []const u8, out: *[N]u8) void {
     var sh = Shake256.init();
+    defer sh.zeroize();
     sh.update(sk_prf);
     sh.update(opt_rand);
     sh.update(msg);
@@ -265,6 +288,7 @@ fn wotsChain(
     while (step_i < steps) : (step_i += 1) {
         adrsSetHashOrIndex(&local_adrs, @intCast(start + step_i));
         var next_buf: [N]u8 = undefined;
+        defer secureZeroBytes(&next_buf);
         hashF(pk_seed, &local_adrs, out, &next_buf);
         @memcpy(out, &next_buf);
     }
@@ -300,11 +324,13 @@ fn wotsPkGen(sk_seed: *const [N]u8, pk_seed: *const [N]u8, adrs: *const [32]u8, 
     adrsCopyKeypair(&pk_adrs, adrs);
 
     var sh = Shake256.init();
+    defer sh.zeroize();
     sh.update(pk_seed);
     sh.update(&pk_adrs);
     for (0..WOTS_LEN) |ci| {
         adrsSetChainOrHeight(&sk_adrs, @intCast(ci));
         var sk_i: [N]u8 = undefined;
+        defer secureZeroBytes(&sk_i);
         hashPrf(pk_seed, sk_seed, &sk_adrs, &sk_i);
         adrsSetChainOrHeight(&chain_adrs, @intCast(ci));
         var end_i: [N]u8 = undefined;
@@ -333,6 +359,7 @@ fn wotsSign(
     for (0..WOTS_LEN) |ci| {
         adrsSetChainOrHeight(&sk_adrs, @intCast(ci));
         var sk_i: [N]u8 = undefined;
+        defer secureZeroBytes(&sk_i);
         hashPrf(pk_seed, sk_seed, &sk_adrs, &sk_i);
         adrsSetChainOrHeight(&chain_adrs, @intCast(ci));
         var sig_i: [N]u8 = undefined;
@@ -479,6 +506,7 @@ fn forsNode(
 ) void {
     if (height == 0) {
         var sk_leaf: [N]u8 = undefined;
+        defer secureZeroBytes(&sk_leaf);
         forsSkGen(sk_seed, pk_seed, adrs, node_idx, &sk_leaf);
         var leaf_adrs = adrs.*;
         adrsSetTypeClear(&leaf_adrs, ADRS_FORS_TREE);
@@ -533,6 +561,7 @@ fn forsSign(
         const idx = indices[ti];
         const base = @as(u32, @intCast(ti)) * leaves_per_tree;
         var sk_val: [N]u8 = undefined;
+        defer secureZeroBytes(&sk_val);
         forsSkGen(sk_seed, pk_seed, adrs, base + idx, &sk_val);
         const out_base = ti * tree_stride;
         @memcpy(sig_out[out_base .. out_base + N], &sk_val);
@@ -632,7 +661,9 @@ fn slhKeygenParam(
     sk_out: *[SK_BYTES]u8,
 ) void {
     var sk_seed: [N]u8 = undefined;
+    defer secureZeroBytes(&sk_seed);
     var sk_prf: [N]u8 = undefined;
+    defer secureZeroBytes(&sk_prf);
     var pk_seed: [N]u8 = undefined;
     @memcpy(&sk_seed, seed48[0..N]);
     @memcpy(&sk_prf, seed48[N .. 2 * N]);
@@ -662,7 +693,9 @@ fn slhSignParam(
     sig_out: []u8,
 ) void {
     var sk_seed: [N]u8 = undefined;
+    defer secureZeroBytes(&sk_seed);
     var sk_prf: [N]u8 = undefined;
+    defer secureZeroBytes(&sk_prf);
     var pk_seed: [N]u8 = undefined;
     var pk_root: [N]u8 = undefined;
     @memcpy(&sk_seed, sk[0..N]);
@@ -671,17 +704,19 @@ fn slhSignParam(
     @memcpy(&pk_root, sk[3 * N .. 4 * N]);
 
     var rand_r: [N]u8 = undefined;
+    defer secureZeroBytes(&rand_r);
     hashPrfMsg(&sk_prf, opt_rand, msg, &rand_r);
     @memcpy(sig_out[0..N], &rand_r);
 
-    const md_len: usize = (k_trees * a_h + 7) / 8;
+    const md_len: usize = (k_trees * a_h + 7) >> 3;
     const h_total: usize = d_layers * hp;
     const tree_bits: usize = h_total - hp;
-    const tree_len: usize = (tree_bits + 7) / 8;
-    const leaf_len: usize = (hp + 7) / 8;
+    const tree_len: usize = (tree_bits + 7) >> 3;
+    const leaf_len: usize = (hp + 7) >> 3;
     const digest_len: usize = md_len + tree_len + leaf_len;
 
     var digest_buf: [64]u8 = [_]u8{0} ** 64;
+    defer secureZeroBytes(&digest_buf);
     hashHMsg(&rand_r, &pk_seed, &pk_root, msg, digest_buf[0..digest_len]);
 
     const md_slice = digest_buf[0..md_len];
@@ -756,11 +791,11 @@ fn slhVerifyParam(
     @memcpy(&pk_root, pk[N .. 2 * N]);
     @memcpy(&rand_r, sig_in[0..N]);
 
-    const md_len: usize = (k_trees * a_h + 7) / 8;
+    const md_len: usize = (k_trees * a_h + 7) >> 3;
     const h_total: usize = d_layers * hp;
     const tree_bits: usize = h_total - hp;
-    const tree_len: usize = (tree_bits + 7) / 8;
-    const leaf_len: usize = (hp + 7) / 8;
+    const tree_len: usize = (tree_bits + 7) >> 3;
+    const leaf_len: usize = (hp + 7) >> 3;
     const digest_len: usize = md_len + tree_len + leaf_len;
 
     var digest_buf: [64]u8 = [_]u8{0} ** 64;
@@ -821,9 +856,11 @@ export fn pm_slhdsa128s_keygen(
     const pk_ptr = pk_out_ptr orelse return -2;
     const sk_ptr = sk_out_ptr orelse return -2;
     var seed48: [3 * N]u8 = undefined;
+    defer secureZeroBytes(&seed48);
     @memcpy(&seed48, s_ptr[0 .. 3 * N]);
     var pk: [PK_BYTES]u8 = undefined;
     var sk: [SK_BYTES]u8 = undefined;
+    defer secureZeroBytes(&sk);
     slhKeygenParam(&seed48, D_FULL, HP_FULL, &pk, &sk);
     @memcpy(pk_ptr[0..PK_BYTES], &pk);
     @memcpy(sk_ptr[0..SK_BYTES], &sk);
@@ -847,7 +884,9 @@ export fn pm_slhdsa128s_sign(
         break :blk m_raw[0..msg_len];
     };
     var sk: [SK_BYTES]u8 = undefined;
+    defer secureZeroBytes(&sk);
     var opt_rand: [N]u8 = undefined;
+    defer secureZeroBytes(&opt_rand);
     @memcpy(&sk, sk_raw[0..SK_BYTES]);
     @memcpy(&opt_rand, opt_raw[0..N]);
     slhSignParam(msg_slice, &sk, &opt_rand, D_FULL, HP_FULL, A_FULL, K_FULL, sig_raw[0..SIG_BYTES]);
@@ -929,4 +968,24 @@ test "fips205 slh-dsa-128s constants wots fors and hypertree roundtrip" {
     var zero_sig: [SIG_BYTES]u8 = [_]u8{0} ** SIG_BYTES;
     const full_rc = pm_slhdsa128s_verify(msg.ptr, msg.len, &zero_sig, &pk);
     try testing.expectEqual(@as(i32, -1), full_rc);
+}
+
+test "slh_dsa_128s_volatile_zeroization" {
+    const testing = @import("std").testing;
+    var b = [_]u8{0x5C} ** 32;
+    secureZeroBytes(&b);
+    for (b) |v| try testing.expectEqual(@as(u8, 0), v);
+
+    var u = [_]u64{0x0123_4567_89AB_CDEF} ** 4;
+    secureZeroU64(&u);
+    for (u) |v| try testing.expectEqual(@as(u64, 0), v);
+
+    var sh = Shake256.init();
+    sh.update("secret-slh-seed");
+    var digest: [16]u8 = undefined;
+    sh.finalizeSqueeze(&digest);
+    sh.zeroize();
+    for (sh.st) |v| try testing.expectEqual(@as(u64, 0), v);
+    for (sh.buf) |v| try testing.expectEqual(@as(u8, 0), v);
+    try testing.expectEqual(@as(usize, 0), sh.pos);
 }

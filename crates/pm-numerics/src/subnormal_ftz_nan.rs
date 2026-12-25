@@ -255,4 +255,70 @@ mod tests {
         assert!(f32_total_order_key(-1.0) < f32_total_order_key(0.0));
         assert!(f32_total_order_key(0.0) < f32_total_order_key(1.0));
     }
+
+    fn xorshift64(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    #[test]
+    fn prop_ftz_nan_inf_subnormal_sweep() {
+        let mut rng = 0xF720_CA40_1234_5678u64;
+        for _ in 0..2_048 {
+            let r = xorshift64(&mut rng) as u32;
+            let sign = r & F32_SIGN_MASK;
+            let nan_bits = sign | POS_INF_BITS | (1u32 | (r & (F32_FRAC_MASK - 1)));
+            assert_eq!(ftz_canonical_bits(nan_bits), CANONICAL_NAN_BITS);
+            assert!(!is_finite_normal_or_zero(nan_bits));
+
+            let sub_bits = sign | (1u32 | (r & (F32_FRAC_MASK - 1)));
+            assert!(is_subnormal_bits(sub_bits));
+            assert_eq!(ftz_canonical_bits(sub_bits), CANONICAL_ZERO_BITS);
+            assert_eq!(f32_abs_bits(f32::from_bits(sub_bits)), CANONICAL_ZERO_BITS);
+        }
+
+        assert_eq!(
+            f32_total_order_key(f32::from_bits(0x8000_0000)),
+            f32_total_order_key(f32::from_bits(0x0000_0000))
+        );
+        let ordered = [
+            f32::NEG_INFINITY,
+            -f32::MAX,
+            -1.0,
+            -f32::MIN_POSITIVE,
+            0.0,
+            f32::MIN_POSITIVE,
+            1.0,
+            f32::MAX,
+            f32::INFINITY,
+        ];
+        for w in ordered.windows(2) {
+            assert!(f32_total_order_key(w[0]) < f32_total_order_key(w[1]));
+        }
+    }
+
+    #[test]
+    fn prop_dyadic_and_q824_roundtrip_extremes() {
+        assert_eq!(f32_to_q824_sat(f32::NAN), 0);
+        assert_eq!(f32_to_q824_sat(f32::INFINITY), i32::MAX);
+        assert_eq!(f32_to_q824_sat(f32::NEG_INFINITY), i32::MIN);
+        assert_eq!(f32_to_q824_sat(128.0), i32::MAX);
+        assert_eq!(f32_to_q824_sat(-128.0), i32::MIN);
+        assert_eq!(f32_to_q824_sat(f32::from_bits(0x0000_0001)), 0);
+        assert_eq!(f32_to_q824_sat(f32::MIN_POSITIVE), 0);
+        assert_eq!(dyadic_i64_to_f32(i64::MIN, 120).to_bits(), NEG_INF_BITS);
+        assert_eq!(dyadic_i64_to_f32(i64::MAX, 120).to_bits(), POS_INF_BITS);
+        assert_eq!(dyadic_i64_to_f32(1, -127).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(dyadic_u128_to_f32(false, u128::MAX, 0).to_bits(), POS_INF_BITS);
+        assert_eq!(dyadic_u128_to_f32(true, u128::MAX, -254).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(Ok(-dyadic_u128_to_f32(true, u128::MAX, -200)), f32_pow2_normal(-72));
+        assert_eq!(f32_pow2_normal(-127), Err(FloatClassError::ExponentOutOfRange(-127)));
+        assert_eq!(f32_pow2_normal(128), Err(FloatClassError::ExponentOutOfRange(128)));
+        assert_eq!(extract_exact_dyadic(f32::NAN), Err(FloatClassError::NaN));
+        assert_eq!(extract_exact_dyadic(f32::INFINITY), Err(FloatClassError::Infinity));
+    }
 }

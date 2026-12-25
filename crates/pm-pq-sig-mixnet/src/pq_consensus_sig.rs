@@ -80,8 +80,8 @@ pub fn verify_mldsa65_ntt_parameters() -> bool {
 
 pub fn mldsa65_mont_reduce(a: i64) -> i32 {
     let t = (a as i32).wrapping_mul(MLDSA65_QINV_MOD_2_32 as i32);
-    let prod = i64::from(t) * (MLDSA65_Q as i64);
-    ((a - prod) >> 32) as i32
+    let prod = i128::from(t) * i128::from(MLDSA65_Q);
+    ((i128::from(a) - prod) >> 32) as i32
 }
 
 pub fn encode_fips_pure_context_message(
@@ -326,5 +326,42 @@ mod tests {
         let max_q = ConsensusVoteQuorum::try_new(1, usize::MAX)?;
         assert_eq!(max_q.threshold, (usize::MAX / 3) * 2 + 1);
         Ok(())
+    }
+
+    #[test]
+    fn prop_mldsa65_mont_reduce_i64_extremes() {
+        let extremes = [
+            0i64,
+            1,
+            -1,
+            i64::MIN,
+            i64::MIN + 1,
+            i64::MAX,
+            i64::MAX - 1,
+            (MLDSA65_Q as i64) << 31,
+            -((MLDSA65_Q as i64) << 31),
+        ];
+        for &a in &extremes {
+            let r = mldsa65_mont_reduce(a);
+            if a.unsigned_abs() < MLDSA65_Q * (1u64 << 31) {
+                let lhs = (i128::from(r) * (1i128 << 32)).rem_euclid(i128::from(MLDSA65_Q));
+                let rhs = i128::from(a).rem_euclid(i128::from(MLDSA65_Q));
+                assert_eq!(lhs, rhs);
+            }
+        }
+        let mut s = 0xD5A6_5000_1234_5678u64;
+        for _ in 0..1_000 {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let raw = (z ^ (z >> 31)) as i64;
+            let bound = ((MLDSA65_Q as i64) << 30) - 1;
+            let a = raw % bound;
+            let r = mldsa65_mont_reduce(a);
+            let lhs = (i128::from(r) * (1i128 << 32)).rem_euclid(i128::from(MLDSA65_Q));
+            let rhs = i128::from(a).rem_euclid(i128::from(MLDSA65_Q));
+            assert_eq!(lhs, rhs);
+        }
     }
 }

@@ -300,4 +300,24 @@ mod tests {
         };
         assert!(!verify_zb_dependencies(&empty));
     }
+
+    #[test]
+    fn prop_zb_schedule_dependencies_across_modes_and_shapes() {
+        assert!(synthesize_zb_pipeline_schedule(0, 4, 1, 1, 1, ZbMode::ZbH1MemoryMatched).is_none());
+        assert!(synthesize_zb_pipeline_schedule(4, 0, 1, 1, 1, ZbMode::ZbH2ZeroBubble).is_none());
+        assert!(synthesize_zb_pipeline_schedule(4, 4, 0, 1, 1, ZbMode::ZbH1MemoryMatched).is_none());
+        for stages in 1..=4usize {
+            for microbatches in 1..=8usize {
+                for mode in [ZbMode::ZbH1MemoryMatched, ZbMode::ZbH2ZeroBubble] {
+                    let Some(sched) = synthesize_zb_pipeline_schedule(stages, microbatches, 2, 3, 1, mode) else {
+                        assert!(core::hint::black_box(false));
+                        return;
+                    };
+                    assert!(verify_zb_dependencies(&sched));
+                    assert!(sched.bubble_bps <= 10_000);
+                    assert!(sched.makespan_ticks >= sched.useful_ticks_per_stage);
+                }
+            }
+        }
+    }
 }

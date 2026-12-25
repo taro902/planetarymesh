@@ -66,4 +66,5 @@ module lrc_8_4_2_opfs_repair {
   val alwaysRecoverableInv = alive.size() >= 5 and alive.subseteq(ALL_CHUNKS)
   val repairReadBoundInv = lastRepairReads == 0 or lastRepairReads == 2 or lastRepairReads == 4
   val allInvariants = alwaysRecoverableInv and repairReadBoundInv
+  val invAll = allInvariants
 }

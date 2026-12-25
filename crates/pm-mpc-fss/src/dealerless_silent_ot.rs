@@ -335,4 +335,36 @@ mod tests {
         assert_eq!(dec_data, &wire_data);
         Ok(())
     }
+
+    #[test]
+    fn prop_silent_ot_mtu_boundary_and_corrupt_audit() -> Result<(), MpcFssError> {
+        let max_data = [0xA5u8; SILENT_OT_MAX_DATA_BYTES];
+        let hdr = SilentOtWireHeader {
+            phase_tag: 1,
+            batch_index: 0,
+            expanded_count: 64,
+            data_len: max_data.len() as u16,
+            audit_digest: [0x11; 8],
+        };
+        let frame = encode_silent_ot_wire_frame(99, 1, hdr, &max_data)?;
+        assert_eq!(frame.len(), WIRE_MAX_FRAME_BYTES);
+        let (_, _, dec_hdr, dec_data) = decode_silent_ot_wire_frame(&frame)?;
+        assert_eq!(dec_hdr, hdr);
+        assert_eq!(dec_data, &max_data[..]);
+
+        let over = [0x5Au8; SILENT_OT_MAX_DATA_BYTES + 1];
+        let bad_hdr = SilentOtWireHeader {
+            data_len: over.len() as u16,
+            ..hdr
+        };
+        assert_eq!(
+            encode_silent_ot_wire_frame(99, 1, bad_hdr, &over),
+            Err(MpcFssError::PayloadExceedsMtu)
+        );
+        let mut corrupt = frame.clone();
+        corrupt[24] ^= 1;
+        assert_eq!(decode_silent_ot_wire_frame(&corrupt), Err(MpcFssError::InvalidWireHeader));
+        assert_eq!(decode_silent_ot_wire_frame(&frame[..10]), Err(MpcFssError::InvalidWireHeader));
+        Ok(())
+    }
 }

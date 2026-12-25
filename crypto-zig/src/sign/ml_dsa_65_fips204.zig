@@ -149,7 +149,34 @@ const ShakeXof = struct {
             dst.* = self.squeezeByte();
         }
     }
+
+    fn zeroize(self: *ShakeXof) void {
+        secureZeroU64(&self.st);
+        secureZeroBytes(&self.block);
+        @as(*volatile usize, &self.pos).* = 0;
+    }
 };
+
+pub fn secureZeroBytes(buf: []u8) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u8, &buf[i]).* = 0;
+    }
+}
+
+pub fn secureZeroU64(buf: []u64) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u64, &buf[i]).* = 0;
+    }
+}
+
+pub fn secureZeroI32(buf: []i32) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile i32, &buf[i]).* = 0;
+    }
+}
 
 const ZETAS_MONT: [256]i32 = blk: {
     @setEvalBranchQuota(200_000);
@@ -323,8 +350,10 @@ fn rejNttPoly(out: *Poly, rho: *const [32]u8, col_j: u8, row_i: u8) void {
 
 fn rejBoundedPoly(out: *Poly, rho_prime: *const [64]u8, nonce: u16) void {
     var xof = ShakeXof.init(136);
+    defer xof.zeroize();
     xof.absorb(rho_prime);
     var nb: [2]u8 = undefined;
+    defer secureZeroBytes(&nb);
     std.mem.writeInt(u16, &nb, nonce, .little);
     xof.absorb(&nb);
     xof.finalize();
@@ -365,12 +394,15 @@ fn sampleInBall(out: *Poly, c_tilde: *const [C_TILDE_LEN]u8) void {
 
 fn expandMaskPoly(out: *Poly, rho_pp: *const [64]u8, mu_idx: u16) void {
     var xof = ShakeXof.init(136);
+    defer xof.zeroize();
     xof.absorb(rho_pp);
     var nb: [2]u8 = undefined;
+    defer secureZeroBytes(&nb);
     std.mem.writeInt(u16, &nb, mu_idx, .little);
     xof.absorb(&nb);
     xof.finalize();
     var buf: [640]u8 = undefined;
+    defer secureZeroBytes(&buf);
     xof.squeeze(&buf);
     unpackZ(out, &buf);
 }
@@ -498,7 +530,9 @@ fn polyChkNorm(p: *const Poly, bound: i32) bool {
 
 pub fn keygenInternal(out_pk: *[PK_BYTES]u8, out_sk: *[SK_BYTES]u8, xi: *const [32]u8) void {
     var seed_exp: [128]u8 = undefined;
+    defer secureZeroBytes(&seed_exp);
     var xof = ShakeXof.init(136);
+    defer xof.zeroize();
     xof.absorb(xi);
     const domain = [2]u8{ K_DIM, L_DIM };
     xof.absorb(&domain);
@@ -510,7 +544,13 @@ pub fn keygenInternal(out_pk: *[PK_BYTES]u8, out_sk: *[SK_BYTES]u8, xi: *const [
     const k_key = seed_exp[96..128];
 
     var s1: [L_DIM]Poly = undefined;
+    defer {
+        for (&s1) |*p| secureZeroI32(p);
+    }
     var s1_hat: [L_DIM]Poly = undefined;
+    defer {
+        for (&s1_hat) |*p| secureZeroI32(p);
+    }
     for (0..L_DIM) |j| {
         rejBoundedPoly(&s1[j], rho_prime, @intCast(j));
         s1_hat[j] = s1[j];
@@ -518,21 +558,29 @@ pub fn keygenInternal(out_pk: *[PK_BYTES]u8, out_sk: *[SK_BYTES]u8, xi: *const [
     }
 
     var s2: [K_DIM]Poly = undefined;
+    defer {
+        for (&s2) |*p| secureZeroI32(p);
+    }
     for (0..K_DIM) |i| {
         rejBoundedPoly(&s2[i], rho_prime, @intCast(L_DIM + i));
     }
 
     @memcpy(out_pk[0..32], rho);
     var t0_vec: [K_DIM]Poly = undefined;
+    defer {
+        for (&t0_vec) |*p| secureZeroI32(p);
+    }
     var a_ij: Poly = undefined;
     for (0..K_DIM) |i| {
         var acc: Poly = [_]i32{0} ** 256;
+        defer secureZeroI32(&acc);
         for (0..L_DIM) |j| {
             rejNttPoly(&a_ij, rho, @intCast(j), @intCast(i));
             polyPointwiseAcc(&acc, &a_ij, &s1_hat[j]);
         }
         invNttToMont(&acc);
         var t1_i: Poly = undefined;
+        defer secureZeroI32(&t1_i);
         for (0..256) |c| {
             const tv: i32 = freeze(acc[c] + s2[i][c]);
             const pr = power2Round(tv);
@@ -573,18 +621,27 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
 
     var off: usize = 128;
     var s1_hat: [L_DIM]Poly = undefined;
+    defer {
+        for (&s1_hat) |*p| secureZeroI32(p);
+    }
     for (0..L_DIM) |j| {
         unpackEta4(&s1_hat[j], sk[off..][0..128]);
         ntt(&s1_hat[j]);
         off += 128;
     }
     var s2_hat: [K_DIM]Poly = undefined;
+    defer {
+        for (&s2_hat) |*p| secureZeroI32(p);
+    }
     for (0..K_DIM) |i| {
         unpackEta4(&s2_hat[i], sk[off..][0..128]);
         ntt(&s2_hat[i]);
         off += 128;
     }
     var t0_hat: [K_DIM]Poly = undefined;
+    defer {
+        for (&t0_hat) |*p| secureZeroI32(p);
+    }
     for (0..K_DIM) |i| {
         unpackT0(&t0_hat[i], sk[off..][0..416]);
         ntt(&t0_hat[i]);
@@ -592,7 +649,9 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
     }
 
     var mu: [64]u8 = undefined;
+    defer secureZeroBytes(&mu);
     var xof_mu = ShakeXof.init(136);
+    defer xof_mu.zeroize();
     xof_mu.absorb(tr);
     xof_mu.absorb(m_prefix);
     xof_mu.absorb(msg);
@@ -600,7 +659,9 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
     xof_mu.squeeze(&mu);
 
     var rho_pp: [64]u8 = undefined;
+    defer secureZeroBytes(&rho_pp);
     var xof_rpp = ShakeXof.init(136);
+    defer xof_rpp.zeroize();
     xof_rpp.absorb(k_key);
     xof_rpp.absorb(rnd);
     xof_rpp.absorb(&mu);
@@ -611,7 +672,13 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
     var a_ij: Poly = undefined;
     while (true) {
         var y: [L_DIM]Poly = undefined;
+        defer {
+            for (&y) |*p| secureZeroI32(p);
+        }
         var y_hat: [L_DIM]Poly = undefined;
+        defer {
+            for (&y_hat) |*p| secureZeroI32(p);
+        }
         for (0..L_DIM) |j| {
             expandMaskPoly(&y[j], &rho_pp, kappa + @as(u16, @intCast(j)));
             y_hat[j] = y[j];
@@ -620,6 +687,9 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
         kappa +%= @intCast(L_DIM);
 
         var w: [K_DIM]Poly = undefined;
+        defer {
+            for (&w) |*p| secureZeroI32(p);
+        }
         var w1_bytes: [K_DIM * 128]u8 = undefined;
         for (0..K_DIM) |i| {
             var acc: Poly = [_]i32{0} ** 256;
@@ -639,6 +709,7 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
 
         var c_tilde: [C_TILDE_LEN]u8 = undefined;
         var xof_c = ShakeXof.init(136);
+        defer xof_c.zeroize();
         xof_c.absorb(&mu);
         xof_c.absorb(&w1_bytes);
         xof_c.finalize();
@@ -649,9 +720,13 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
         ntt(&c_hat);
 
         var z: [L_DIM]Poly = undefined;
+        defer {
+            for (&z) |*p| secureZeroI32(p);
+        }
         var reject: bool = false;
         for (0..L_DIM) |j| {
             var cs1: Poly = undefined;
+            defer secureZeroI32(&cs1);
             polyPointwiseMul(&cs1, &c_hat, &s1_hat[j]);
             invNttToMont(&cs1);
             for (0..256) |idx| {
@@ -666,12 +741,20 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
         }
 
         var r_minus_cs2: [K_DIM]Poly = undefined;
+        defer {
+            for (&r_minus_cs2) |*p| secureZeroI32(p);
+        }
         var r1_vec: [K_DIM]Poly = undefined;
+        defer {
+            for (&r1_vec) |*p| secureZeroI32(p);
+        }
         for (0..K_DIM) |i| {
             var cs2: Poly = undefined;
+            defer secureZeroI32(&cs2);
             polyPointwiseMul(&cs2, &c_hat, &s2_hat[i]);
             invNttToMont(&cs2);
             var r0_poly: Poly = undefined;
+            defer secureZeroI32(&r0_poly);
             for (0..256) |idx| {
                 const diff: i32 = freeze(w[i][idx] - centerQ(cs2[idx]));
                 r_minus_cs2[i][idx] = diff;
@@ -691,6 +774,7 @@ pub fn signInternal(out_sig: *[SIG_BYTES]u8, sk: *const [SK_BYTES]u8, m_prefix: 
         var hint_total: usize = 0;
         for (0..K_DIM) |i| {
             var ct0: Poly = undefined;
+            defer secureZeroI32(&ct0);
             polyPointwiseMul(&ct0, &c_hat, &t0_hat[i]);
             invNttToMont(&ct0);
             for (0..256) |idx| {
@@ -881,4 +965,26 @@ test "ml_dsa_65_fips204_golden_vector_and_tamper_rejection" {
 
     const bad_msg = "planetarymesh:stage16:fips204x";
     try std.testing.expectEqual(@as(i32, -1), pm_mldsa65_verify(&pk, bad_msg.ptr, bad_msg.len, &sig));
+}
+
+test "ml_dsa_65_volatile_zeroization" {
+    var b = [_]u8{0xA5} ** 32;
+    secureZeroBytes(&b);
+    for (b) |v| try std.testing.expectEqual(@as(u8, 0), v);
+
+    var u = [_]u64{0xDEAD_BEEF_CAFE_BABE} ** 4;
+    secureZeroU64(&u);
+    for (u) |v| try std.testing.expectEqual(@as(u64, 0), v);
+
+    var p = [_]i32{-12345} ** 8;
+    secureZeroI32(&p);
+    for (p) |v| try std.testing.expectEqual(@as(i32, 0), v);
+
+    var xof = ShakeXof.init(136);
+    xof.absorb("secret-seed-material");
+    xof.finalize();
+    xof.zeroize();
+    for (xof.st) |v| try std.testing.expectEqual(@as(u64, 0), v);
+    for (xof.block) |v| try std.testing.expectEqual(@as(u8, 0), v);
+    try std.testing.expectEqual(@as(usize, 0), xof.pos);
 }

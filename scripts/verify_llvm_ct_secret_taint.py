@@ -17,24 +17,52 @@ STORE_RE = re.compile(r"^store(?![A-Za-z0-9_])\s+(.+)$")
 STORE_MOD_RE = re.compile(r"^(?:volatile|atomic)\s+")
 ATTR_PARENS_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\([^)]*\)")
 ZIG_DIV_BUILTIN_RE = re.compile(r"@(divTrunc|divFloor|divExact|rem|mod)(?![A-Za-z0-9_])")
+ZIG_DIV_OP_RE = re.compile(r"(?<![/*])/(?![/*])|(?<![+\-*<])%")
+ZIG_FN_DECL_RE = re.compile(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+ZIG_CONST_BLK_RE = re.compile(r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*:[^=]*=\s*[A-Za-z_][A-Za-z0-9_]*\s*:")
 
-ZIG_EXPLICIT_FILES = (
-    "crypto-zig/src/constant_time.zig",
-    "crypto-zig/src/fields/mersenne61.zig",
-    "crypto-zig/src/fields/mersenne61_ext2.zig",
-    "crypto-zig/src/fields/gf256_simd128.zig",
-)
-
-ZIG_CT_DIRS = (
-    "aead",
-    "hash",
-    "kem",
-    "kex",
-    "mac",
-    "pow",
-    "prng",
-    "sign",
-    "vrf",
+AUDITED_PUBLIC_ALLOWLIST: frozenset[tuple[str, str, str]] = frozenset(
+    {
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "rotl61", "const s_mod: u6 = @intCast(@as(u8, shift) % 61);"),
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "rotr61", "const s_mod: u8 = @as(u8, shift) % 61;"),
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "rotr61", "const left_shift: u6 = @intCast((61 - s_mod) % 61);"),
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "mulPow2", "const rem: u6 = @intCast(@mod(@as(i64, exp2), 61));"),
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "liftF32BitsCt", "const rot_shift: u6 = @intCast((exp_bits + 33) % 61);"),
+        ("crypto-zig/src/fields/dyadic_phi_rotate61.zig", "pm_dyadic_rotl61", "return rotl61(x, @intCast(shift % 61));"),
+        ("crypto-zig/src/fields/garner_mrc_signed.zig", "decomposeSignedI64", "out[i] = @intCast(@mod(value, p));"),
+        ("crypto-zig/src/fields/garner_mrc_signed.zig", "computeMixedRadixDigits", "v[0] = @as(u32, residues[0]) % PRIMES[0];"),
+        ("crypto-zig/src/fields/garner_mrc_signed.zig", "computeMixedRadixDigits", "var t: u32 = @as(u32, residues[i]) % mi;"),
+        ("crypto-zig/src/fields/garner_mrc_signed.zig", "computeMixedRadixDigits", "t = (diff * GARNER_INVERSES[i][j]) % mi;"),
+        ("crypto-zig/src/kem/ml_kem_768_fips203.zig", "keccakF1600", "const t_val: u64 = bc[(col + 4) % 5] ^ rotl64(bc[(col + 1) % 5], 1);"),
+        ("crypto-zig/src/kem/ml_kem_768_fips203.zig", "keccakF1600", "st[chi_row + lane] ^= (~bc[(lane + 1) % 5]) & bc[(lane + 2) % 5];"),
+        ("crypto-zig/src/kem/ml_kem_768_fips203.zig", "keccakSponge", "while (w < rate / 8) : (w += 1) {"),
+        ("crypto-zig/src/kem/ml_kem_768_fips203.zig", "keccakSponge", "while (lw < rate / 8) : (lw += 1) {"),
+        ("crypto-zig/src/kem/ml_kem_768_fips203.zig", "keccakSponge", "while (sw < rate / 8) : (sw += 1) {"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "mapRefIndex", "return @intCast((@as(u64, start_pos) + rel_pos) % @as(u64, lane_length));"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "requiredBlocks", "const q: u32 = params.m_cost_kib - (params.m_cost_kib % (4 * params.lanes));"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "hashWithWorkspace", "const lane_length: u32 = @intCast(total_blocks / @as(usize, lanes));"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "hashWithWorkspace", "const segment_length: u32 = lane_length / SYNC_POINTS;"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "hashWithWorkspace", "const addr_slot = index % BLOCK_QWORDS;"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "hashWithWorkspace", "const ref_lane: u32 = if (pass == 0 and slice == 0) cur_lane else j2 % lanes;"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "meetsLeadingZeroBits", "const full_bytes = required_bits / 8;"),
+        ("crypto-zig/src/pow/argon2id_64mib_gate.zig", "meetsLeadingZeroBits", "const rem_bits: u3 = @intCast(required_bits % 8);"),
+        ("crypto-zig/src/prng/philox4x32_10.zig", "uniformF32x4", "const scale: f32 = 1.0 / 16_777_216.0;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "keccakF1600", "const xm1: usize = (x + 4) % 5;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "keccakF1600", "const xp1: usize = (x + 1) % 5;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "keccakF1600", "const ny: usize = (2 * x + 3 * y) % 5;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "keccakF1600", "const idx1: usize = ((x + 1) % 5) + 5 * y;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "keccakF1600", "const idx2: usize = ((x + 2) % 5) + 5 * y;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "const:ZETAS_MONT", "const r_mod_q: u64 = (1 << 32) % q_u64;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "const:ZETAS_MONT", "res = (res * base) % q_u64;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "const:ZETAS_MONT", "base = (base * base) % q_u64;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "const:ZETAS_MONT", "const val: u64 = (res * r_mod_q) % q_u64;"),
+        ("crypto-zig/src/sign/ml_dsa_65_fips204.zig", "const:ZETAS_MONT", "if (val > (q_u64 - 1) / 2) {"),
+        ("crypto-zig/src/sign/slh_dsa_128s_fips205.zig", "keccakF1600", "dvec[dx] = col[(dx + 4) % 5] ^ rotl64(col[(dx + 1) % 5], 1);"),
+        ("crypto-zig/src/sign/slh_dsa_128s_fips205.zig", "keccakF1600", "const ny = (2 * rx + 3 * ry) % 5;"),
+        ("crypto-zig/src/sign/slh_dsa_128s_fips205.zig", "keccakF1600", "st[row + cx] = bmat[row + cx] ^ ((~bmat[row + ((cx + 1) % 5)]) & bmat[row + ((cx + 2) % 5)]);"),
+        ("crypto-zig/src/sign/slh_dsa_128s_fips205.zig", "absorbBlock", "for (0..(KECCAK_RATE / 8)) |lane_i| {"),
+        ("crypto-zig/src/sign/slh_dsa_128s_fips205.zig", "finalizeSqueeze", "for (0..(KECCAK_RATE / 8)) |lane_i| {"),
+    }
 )
 
 
@@ -388,10 +416,13 @@ def strip_zig_tests_and_literals(text: str) -> str:
     out: list[str] = []
     i = 0
     slash_slash = "/" + "/"
+    slash_star = "/" + "*"
+    star_slash = "*" + "/"
     backslash_backslash = "\\" + "\\"
-    in_test = False
+    in_skip = False
     pending_test = False
-    test_depth = 0
+    pending_comptime = False
+    skip_depth = 0
     prev_ident_char = False
 
     def is_ident_char(ch: str) -> bool:
@@ -410,6 +441,18 @@ def strip_zig_tests_and_literals(text: str) -> str:
             while i < n and text[i] != "\n":
                 out.append(" ")
                 i += 1
+            prev_ident_char = False
+            continue
+
+        if text.startswith(slash_star, i):
+            out.append("  ")
+            i += 2
+            while i < n and not text.startswith(star_slash, i):
+                out.append("\n" if text[i] == "\n" else " ")
+                i += 1
+            if i < n:
+                out.append("  ")
+                i += 2
             prev_ident_char = False
             continue
 
@@ -460,23 +503,35 @@ def strip_zig_tests_and_literals(text: str) -> str:
             prev_ident_char = False
             continue
 
-        if in_test:
+        if in_skip:
             if ch == "{":
-                test_depth += 1
+                skip_depth += 1
             elif ch == "}":
-                test_depth -= 1
-                if test_depth == 0:
-                    in_test = False
-            out.append(" ")
+                skip_depth -= 1
+                if skip_depth == 0:
+                    in_skip = False
+            out.append("\n" if ch == "\n" else " ")
             i += 1
             prev_ident_char = False
             continue
 
+        if pending_comptime:
+            if ch == "{":
+                pending_comptime = False
+                in_skip = True
+                skip_depth = 1
+                out.append(" ")
+                i += 1
+                prev_ident_char = False
+                continue
+            if not ch.isspace():
+                pending_comptime = False
+
         if pending_test:
             if ch == "{":
                 pending_test = False
-                in_test = True
-                test_depth = 1
+                in_skip = True
+                skip_depth = 1
                 out.append(" ")
                 i += 1
                 prev_ident_char = False
@@ -502,6 +557,18 @@ def strip_zig_tests_and_literals(text: str) -> str:
             prev_ident_char = True
             continue
 
+        if (
+            not prev_ident_char
+            and (i == 0 or text[i - 1] not in ("@", "."))
+            and text.startswith("comptime", i)
+            and (i + 8 >= n or not is_ident_char(text[i + 8]))
+        ):
+            pending_comptime = True
+            out.append("comptime")
+            i += 8
+            prev_ident_char = True
+            continue
+
         out.append(ch)
         i += 1
         prev_ident_char = is_ident_char(ch)
@@ -509,50 +576,110 @@ def strip_zig_tests_and_literals(text: str) -> str:
     return "".join(out)
 
 
-def analyze_zig_text(rel_path: str, text: str) -> list[dict[str, object]]:
+def analyze_zig_text(rel_path: str, text: str) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
     cleaned = strip_zig_tests_and_literals(text)
+    orig_lines = text.splitlines()
     violations: list[dict[str, object]] = []
+    allowlist_hits: list[dict[str, object]] = []
+
+    brace_depth = 0
+    scope_stack: list[tuple[int, str]] = []
+    pending_scope: str | None = None
+
     for line_no, line in enumerate(cleaned.splitlines(), start=1):
-        for match in ZIG_DIV_BUILTIN_RE.finditer(line):
-            builtin = "@" + match.group(1)
-            violations.append(
-                {
-                    "detail": f"variable-time Zig builtin {builtin} outside test block",
-                    "file": rel_path,
-                    "function": "module",
-                    "instruction": text.splitlines()[line_no - 1].strip(),
-                    "line": line_no,
-                    "rule": "zig_variable_time_div_rem",
-                }
-            )
-    return violations
+        stripped_clean = line.strip()
+        if pending_scope is None:
+            fn_m = ZIG_FN_DECL_RE.search(stripped_clean)
+            if fn_m is not None:
+                pending_scope = fn_m.group(1)
+            else:
+                cb_m = ZIG_CONST_BLK_RE.search(stripped_clean)
+                if cb_m is not None:
+                    pending_scope = "const:" + cb_m.group(1)
+
+        enclosing_fn = scope_stack[-1][1] if scope_stack else "module"
+        if pending_scope is not None and "{" in stripped_clean and not scope_stack:
+            enclosing_fn = pending_scope
+
+        orig_stripped = orig_lines[line_no - 1].strip() if line_no <= len(orig_lines) else stripped_clean
+        key = (rel_path, enclosing_fn, orig_stripped)
+
+        builtin_match = ZIG_DIV_BUILTIN_RE.search(line)
+        op_match = ZIG_DIV_OP_RE.search(line)
+        if builtin_match is not None or op_match is not None:
+            if key in AUDITED_PUBLIC_ALLOWLIST:
+                allowlist_hits.append(
+                    {
+                        "file": rel_path,
+                        "function": enclosing_fn,
+                        "instruction": orig_stripped,
+                        "line": line_no,
+                    }
+                )
+            else:
+                if builtin_match is not None:
+                    builtin = "@" + builtin_match.group(1)
+                    violations.append(
+                        {
+                            "detail": f"variable-time Zig builtin {builtin} outside audited public allowlist",
+                            "file": rel_path,
+                            "function": enclosing_fn,
+                            "instruction": orig_stripped,
+                            "line": line_no,
+                            "rule": "zig_variable_time_div_rem",
+                        }
+                    )
+                if op_match is not None:
+                    op_sym = op_match.group(0)
+                    violations.append(
+                        {
+                            "detail": f"variable-time Zig operator {op_sym} outside audited public allowlist",
+                            "file": rel_path,
+                            "function": enclosing_fn,
+                            "instruction": orig_stripped,
+                            "line": line_no,
+                            "rule": "zig_variable_time_div_rem_op",
+                        }
+                    )
+
+        for ch in line:
+            if ch == "{":
+                brace_depth += 1
+                if pending_scope is not None:
+                    scope_stack.append((brace_depth, pending_scope))
+                    pending_scope = None
+            elif ch == "}":
+                while scope_stack and scope_stack[-1][0] >= brace_depth:
+                    scope_stack.pop()
+                if brace_depth > 0:
+                    brace_depth -= 1
+            elif ch == ";" and pending_scope is not None:
+                pending_scope = None
+
+    return (violations, allowlist_hits)
 
 
 def discover_zig_files(repo_root: Path) -> tuple[list[Path], list[dict[str, object]]]:
-    paths: set[Path] = set()
-    missing_violations: list[dict[str, object]] = []
-    for rel in ZIG_EXPLICIT_FILES:
-        full = repo_root / rel
-        if full.is_file():
-            paths.add(full)
-        else:
-            missing_violations.append(
+    src_root = repo_root / "crypto-zig" / "src"
+    if not src_root.is_dir():
+        return (
+            [],
+            [
                 {
-                    "detail": f"expected constant-time Zig file missing: {rel}",
-                    "file": rel,
+                    "detail": "expected Zig source root missing: crypto-zig/src",
+                    "file": "crypto-zig/src",
                     "function": "manifest",
                     "instruction": "",
                     "line": 0,
-                    "rule": "missing_zig_file",
+                    "rule": "missing_zig_root",
                 }
-            )
-    for subdir in ZIG_CT_DIRS:
-        dir_path = repo_root / "crypto-zig" / "src" / subdir
-        if dir_path.is_dir():
-            for zig_file in sorted(dir_path.rglob("*.zig")):
-                if zig_file.is_file():
-                    paths.add(zig_file)
-    return (sorted(paths, key=lambda p: p.relative_to(repo_root).as_posix()), missing_violations)
+            ],
+        )
+    paths = sorted(
+        (p for p in src_root.rglob("*.zig") if p.is_file()),
+        key=lambda p: p.relative_to(repo_root).as_posix(),
+    )
+    return (paths, [])
 
 
 def main() -> int:
@@ -562,6 +689,7 @@ def main() -> int:
 
     ll_functions_scanned = 0
     violations: list[dict[str, object]] = []
+    allowlist_hits: list[dict[str, object]] = []
     ll_rel_names: list[str] = []
 
     for ll_path in ll_files:
@@ -578,7 +706,9 @@ def main() -> int:
     for zig_path in zig_files:
         rel = zig_path.relative_to(repo_root).as_posix()
         zig_rel_names.append(rel)
-        violations.extend(analyze_zig_text(rel, zig_path.read_text(encoding="utf-8")))
+        file_violations, file_hits = analyze_zig_text(rel, zig_path.read_text(encoding="utf-8"))
+        violations.extend(file_violations)
+        allowlist_hits.extend(file_hits)
 
     violations.sort(
         key=lambda v: (
@@ -588,9 +718,17 @@ def main() -> int:
             str(v["detail"]),
         )
     )
+    allowlist_hits.sort(
+        key=lambda h: (
+            str(h["file"]),
+            int(str(h["line"])),
+            str(h["function"]),
+        )
+    )
 
     ok = len(violations) == 0 and len(ll_files) == 4
     report = {
+        "audited_public_allowlist_hits": len(allowlist_hits),
         "ll_files": ll_rel_names,
         "ll_files_scanned": len(ll_files),
         "ll_functions_scanned": ll_functions_scanned,

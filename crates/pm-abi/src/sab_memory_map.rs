@@ -820,4 +820,82 @@ mod tests {
         );
         assert_eq!(validate_sab_backing(4_096, SAB_TOTAL_BYTES), Ok(()));
     }
+
+    #[test]
+    fn prop_sab_cl0_to_cl31_exhaustive_disjoint_and_128b_aligned() {
+        let mut ranges: [(usize, usize); 32] = [(0, 0); 32];
+        for cl in 0..32usize {
+            let start = cl * CACHE_LINE_BYTES;
+            let end = start + CACHE_LINE_BYTES;
+            assert_eq!(start % CACHE_LINE_BYTES, 0);
+            assert_eq!(end - start, 128);
+            assert!(end <= SAB_CONTROL_SIZE);
+            ranges[cl] = (start, end);
+        }
+        assert_eq!(ranges[0], (0, 128));
+        assert_eq!(ranges[4], (512, 640));
+        assert_eq!(ranges[5], (crate::sab_ext_cl5_cl8::SAB_CL5_OFFSET, 768));
+        assert_eq!(ranges[8], (crate::sab_ext_cl5_cl8::SAB_CL8_OFFSET, 1_152));
+        assert_eq!(ranges[9], (crate::sab_ext_cl9_cl12::SAB_CL9_BYTE_OFFSET, 1_280));
+        assert_eq!(ranges[12], (crate::sab_ext_cl9_cl12::SAB_CL12_BYTE_OFFSET, 1_664));
+        assert_eq!(ranges[13], (crate::sab_ext_cl13_cl16::CL13_BYTE_START, 1_792));
+        assert_eq!(ranges[16], (crate::sab_ext_cl13_cl16::CL16_BYTE_START, 2_176));
+        assert_eq!(ranges[17], (crate::sab_ext_cl17_cl24::CL17_BYTE_START, 2_304));
+        assert_eq!(ranges[24], (crate::sab_ext_cl17_cl24::CL24_BYTE_START, 3_200));
+        assert_eq!(ranges[25], (crate::sab_ext_cl17_cl24::CL25_CL31_FREE_START, 3_328));
+        assert_eq!(ranges[31], (3_968, 4_096));
+
+        for i in 0..32usize {
+            for j in (i + 1)..32usize {
+                assert!(ranges[i].1 <= ranges[j].0);
+            }
+            for region in &SAB_REGIONS[1..] {
+                assert!(ranges[i].1 <= region.offset);
+            }
+        }
+        for i in 0..SAB_REGIONS.len() {
+            assert_eq!(SAB_REGIONS[i].offset % CACHE_LINE_BYTES, 0);
+            assert_eq!(SAB_REGIONS[i].size % CACHE_LINE_BYTES, 0);
+            for j in (i + 1)..SAB_REGIONS.len() {
+                assert!(SAB_REGIONS[i].end_exclusive() <= SAB_REGIONS[j].offset);
+            }
+        }
+        assert_eq!(SAB_TOTAL_BYTES, 5_115_904);
+        assert_eq!(SAB_REGIONS[5].end_exclusive(), 5_115_904);
+    }
+
+    #[test]
+    fn prop_plane_state_word_1000_cycle_stress_and_invalid_raw() {
+        let mut valid_count = 0usize;
+        for low in 0u32..64u32 {
+            let r = low & 0b11;
+            let m = (low >> 2) & 0b11;
+            let w = (low >> 4) & 0b11;
+            let is_perm = r < 3 && m < 3 && w < 3 && r != m && r != w && m != w;
+            assert_eq!(PlaneStateWord::is_valid_raw(low), is_perm);
+            assert_eq!(PlaneStateWord::from_raw(low).is_some(), is_perm);
+            if is_perm {
+                valid_count += 1;
+            }
+        }
+        assert_eq!(valid_count, 6);
+
+        let mut word = PlaneStateWord::INITIAL;
+        for step in 0..1_000u32 {
+            word = word.publish_write();
+            assert!(PlaneStateWord::is_valid_raw(word.to_raw()));
+            assert!(word.is_dirty());
+            let r = word.read_plane();
+            let m = word.ready_plane();
+            let w = word.write_plane();
+            assert!(r != m && r != w && m != w);
+            if step % 3 != 0 {
+                let (next, swapped) = word.acquire_read();
+                assert!(swapped);
+                assert!(!next.is_dirty());
+                assert_eq!(next.write_plane(), w);
+                word = next;
+            }
+        }
+    }
 }

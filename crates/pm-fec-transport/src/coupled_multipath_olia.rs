@@ -231,4 +231,59 @@ mod tests {
         ctrl.on_ack(0, u32::MAX, 500, 1_000);
         assert!(ctrl.legs[0].cwnd_bytes <= MAX_CWND_BYTES);
     }
+
+    #[test]
+    fn prop_wire_header_1120_accepted_1121_rejected_and_olia_bounds() {
+        use pm_abi::{PacketKind, QosClass, WIRE_MAX_PACKET_BYTES, WireHeader256, WireHeaderError};
+
+        let ok_hdr = WireHeader256::try_new(
+            PacketKind::RaptorQSource,
+            0,
+            QosClass::Standard,
+            1,
+            1,
+            0,
+            0,
+            1,
+            1_120,
+            0,
+            0,
+        );
+        assert!(ok_hdr.is_ok());
+        if let Ok(h) = ok_hdr {
+            assert_eq!(h.total_packet_bytes(), WIRE_MAX_PACKET_BYTES);
+            assert_eq!(WIRE_MAX_PACKET_BYTES, 1_152);
+        }
+        assert_eq!(
+            WireHeader256::try_new(
+                PacketKind::RaptorQSource,
+                0,
+                QosClass::Standard,
+                1,
+                1,
+                0,
+                0,
+                1,
+                1_121,
+                0,
+                0,
+            ),
+            Err(WireHeaderError::PayloadLenExceeded(1_121))
+        );
+
+        let mut ctrl = CoupledOliaController::new_dual_path(10_000, 50_000);
+        for step in 0..500u32 {
+            let leg = (step & 1) as usize;
+            if step % 7 == 0 {
+                ctrl.on_loss(leg);
+            } else {
+                let owd = if step % 3 == 0 { 100_000 } else { 5_000 };
+                ctrl.on_ack(leg, MSS_PAYLOAD_BYTES, owd, 20_000 + (step % 50) * 1_000);
+            }
+            for i in 0..2 {
+                assert!(ctrl.legs[i].cwnd_bytes >= MIN_CWND_BYTES);
+                assert!(ctrl.legs[i].cwnd_bytes <= MAX_CWND_BYTES);
+            }
+        }
+    }
 }

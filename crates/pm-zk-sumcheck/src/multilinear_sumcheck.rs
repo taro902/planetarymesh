@@ -53,7 +53,7 @@ pub fn eval_mle(evals: &[Ext2], point: &[Ext2]) -> Option<Ext2> {
         return None;
     }
     let mut layer = evals.to_vec();
-    for &r in point.iter().rev() {
+    for &r in point.iter() {
         let half = layer.len() >> 1;
         let one_m_r = Ext2::ONE.sub(r);
         let mut next = Vec::with_capacity(half);
@@ -510,5 +510,54 @@ mod tests {
         };
         assert_eq!(p16.wire_byte_len(), 544);
         assert!(p16.wire_byte_len() <= MAX_WIRE_PAYLOAD_BYTES);
+    }
+
+    #[test]
+    fn prop_sumcheck_random_multivariate_and_wire_tamper() {
+        let mut rng = 0x504C_4555_1234_ABCDu64;
+        let mut next_u64 = || {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        };
+        for num_vars in 0..=6usize {
+            let n = 1usize << num_vars;
+            let a: Vec<Ext2> = (0..n).map(|_| Ext2::new(next_u64(), next_u64())).collect();
+            let b: Vec<Ext2> = (0..n).map(|_| Ext2::new(next_u64(), next_u64())).collect();
+            let mut tp = FiatShamirTranscript::new(b"sc-rand");
+            let Some((sum, proof)) = prove_product_sumcheck(&a, &b, &mut tp) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            let mut tv = FiatShamirTranscript::new(b"sc-rand");
+            let Some(claim) = verify_product_sumcheck(sum, num_vars, &proof, &mut tv) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(eval_mle(&a, &claim.challenges), Some(claim.final_a));
+            assert_eq!(eval_mle(&b, &claim.challenges), Some(claim.final_b));
+            let eq = eq_basis_evals(&claim.challenges);
+            let mut dot_a = Ext2::ZERO;
+            for i in 0..n {
+                dot_a = dot_a.add(a[i].mul(eq[i]));
+            }
+            assert_eq!(dot_a, claim.final_a);
+
+            let Some(mut wire) = proof.encode_wire() else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(ProductSumcheckProof::decode_wire(&wire), Some(proof.clone()));
+            wire[0] ^= 1;
+            if let Some(tampered) = ProductSumcheckProof::decode_wire(&wire) {
+                let mut tv_bad = FiatShamirTranscript::new(b"sc-rand");
+                assert!(verify_product_sumcheck(sum, num_vars, &tampered, &mut tv_bad).is_none());
+            }
+        }
+        assert!(prove_product_sumcheck(&[], &[], &mut FiatShamirTranscript::new(b"e")).is_none());
+        assert!(prove_product_sumcheck(&[Ext2::ONE; 3], &[Ext2::ONE; 3], &mut FiatShamirTranscript::new(b"e")).is_none());
+        assert!(ProductSumcheckProof::decode_wire(&[0u8; 31]).is_none());
     }
 }

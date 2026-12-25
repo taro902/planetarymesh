@@ -65,4 +65,10 @@ module sleeper_cohort_25pct_cap {
 
   val inv_all_committee_eligible =
     selected.forall(x => x.repMilli >= 700)
+
+  val invAll =
+    inv_cohort_cap_25pct
+      and inv_asn_cap_2
+      and inv_subnet_unique
+      and inv_all_committee_eligible
 }

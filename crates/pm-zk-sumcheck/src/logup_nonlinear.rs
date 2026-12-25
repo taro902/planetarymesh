@@ -292,4 +292,33 @@ mod tests {
         let mut tv_bad = FiatShamirTranscript::new(b"logup-exp2");
         assert!(!verify_logup(&backdoored, &table, &proof, &mut tv_bad));
     }
+
+    #[test]
+    fn prop_logup_rejects_noncanonical_and_multiplicity_tamper() {
+        let table = build_exp2_q824_table(16);
+        let mut tp = FiatShamirTranscript::new(b"logup-edge");
+        assert!(prove_logup(&[], &table, &mut tp).is_none());
+        assert!(prove_logup(&table, &[], &mut tp).is_none());
+        let bad_pair = LookupPair {
+            input_q824: ((crate::field_ext2::P61 / 2) + 1) as i64,
+            output_q824: 0,
+        };
+        assert!(prove_logup(&[bad_pair], &table, &mut tp).is_none());
+        let missing = LookupPair {
+            input_q824: 123,
+            output_q824: 456,
+        };
+        assert!(prove_logup(&[missing], &table, &mut tp).is_none());
+
+        let queries = alloc::vec![table[0], table[3], table[3], table[7]];
+        let mut tp2 = FiatShamirTranscript::new(b"logup-edge2");
+        let Some(proof) = prove_logup(&queries, &table, &mut tp2) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        let mut bad_mult = proof.clone();
+        bad_mult.multiplicities[0] = bad_mult.multiplicities[0].saturating_add(1);
+        let mut tv_bad = FiatShamirTranscript::new(b"logup-edge2");
+        assert!(!verify_logup(&queries, &table, &bad_mult, &mut tv_bad));
+    }
 }

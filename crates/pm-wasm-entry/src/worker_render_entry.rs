@@ -178,4 +178,21 @@ mod tests {
         let should_render = unsafe { ptr.read_unaligned() };
         assert_eq!(should_render, 1);
     }
+
+    #[test]
+    fn prop_render_exports_adversarial_c_abi_bounds() {
+        assert_eq!(unsafe { pm_render_acquire_plane(core::ptr::null(), 0, core::ptr::null_mut()) }, u32::MAX);
+        assert_eq!(unsafe { pm_render_acquire_plane(core::ptr::null(), usize::MAX, core::ptr::null_mut()) }, u32::MAX);
+        assert_eq!(unsafe { pm_render_step_frame_pid(0, 0, 0, 0, 0, core::ptr::null_mut()) }, 0);
+        assert_eq!(unsafe { pm_render_step_frame_pid(u32::MAX, u32::MAX, u32::MAX, u32::MAX, u16::MAX, core::ptr::null_mut()) }, 0);
+        let _ = pm_render_pack_oct_lat_lon(f64::NAN, f64::NAN);
+        let _ = pm_render_pack_oct_lat_lon(f64::INFINITY, f64::NEG_INFINITY);
+        let _ = pm_render_pack_oct_lat_lon(-90.0, 180.0);
+        let _ = unsafe { pm_render_histogram_begin_frame(core::ptr::null(), 0) };
+        let _ = unsafe { pm_render_histogram_begin_frame(core::ptr::null(), usize::MAX) };
+        assert_eq!(unsafe { pm_render_histogram_resolve_map(core::ptr::null(), 0, 0, core::ptr::null()) }, 0);
+        let sum = [0u8; 256];
+        let _ = unsafe { pm_render_histogram_resolve_map(core::ptr::null(), usize::MAX, u32::MAX, sum.as_ptr()) };
+        assert_eq!(unsafe { pm_render_histogram_resolve_map(core::ptr::null(), 0, 0, sum.as_ptr()) }, 0);
+    }
 }

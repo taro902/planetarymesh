@@ -397,4 +397,23 @@ mod tests {
         };
         assert_eq!(bad.eval_clear(0), Err(MpcFssError::InvalidSplineSpec));
     }
+
+    #[test]
+    fn prop_spline_1rtt_random_masks_and_boundary_x() -> Result<(), MpcFssError> {
+        let mac_key = Fp61Ext2::new(0x0123_4567_89AB_CDEF, 0x0FED_CBA9_8765_4321);
+        let s0 = [0xAAAA_1111, 0xBBBB_2222, 0xCCCC_3333, 0xDDDD_4444];
+        let s1 = [0x1111_AAAA, 0x2222_BBBB, 0x3333_CCCC, 0x4444_DDDD];
+        let spec = SplineSpec::silu_preset();
+        for &r_in in &[0u16, 1, 4_096, 8_192, 16_383] {
+            let (k0, k1) = generate_spline_1rtt_keys(&spec, r_in, mac_key, s0, s1)?;
+            for &x in &[0u16, 1, 4_095, 4_096, 4_097, 8_191, 8_192, 12_288, 16_382, 16_383] {
+                let x_hat = ((u32::from(x) + u32::from(r_in)) % u32::from(DCF_DOMAIN_SIZE)) as u16;
+                let sh0 = eval_spline_1rtt_local(&k0, x_hat)?;
+                let sh1 = eval_spline_1rtt_local(&k1, x_hat)?;
+                assert_eq!(verify_and_open_spdz(sh0, sh1, mac_key)?, spec.eval_clear(x)?);
+            }
+        }
+        assert!(generate_spline_1rtt_keys(&spec, DCF_DOMAIN_SIZE, mac_key, s0, s1).is_err());
+        Ok(())
+    }
 }

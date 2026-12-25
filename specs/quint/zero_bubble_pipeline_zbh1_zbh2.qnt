@@ -125,4 +125,5 @@ module zero_bubble_pipeline_zbh1_zbh2 {
   }
 
   val allInvariants = depInvariant and vramBoundedInvariant
+  val invAll = allInvariants
 }

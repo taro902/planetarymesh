@@ -10,10 +10,40 @@ pub const MONT2: i16 = 1353;
 pub const F_INV_NTT: i16 = 1441;
 pub const CT_COMPRESS_MULT: u64 = 10321340;
 
+pub const ETA1: usize = 2;
+pub const ETA2: usize = 2;
+pub const DU: usize = 10;
+pub const DV: usize = 4;
+
 pub const EK_BYTES: usize = 1184;
 pub const DK_BYTES: usize = 2400;
 pub const CT_BYTES: usize = 1088;
 pub const SS_BYTES: usize = 32;
+
+pub const EK_LEN: usize = EK_BYTES;
+pub const DK_LEN: usize = DK_BYTES;
+pub const CT_LEN: usize = CT_BYTES;
+pub const SS_LEN: usize = SS_BYTES;
+pub const SEED_LEN: usize = 32;
+
+pub const MlKemError = error{
+    InvalidEncapsulationKey,
+    InvalidDecapsulationKey,
+};
+
+pub const KeyPair = struct {
+    ek: [EK_LEN]u8,
+    dk: [DK_LEN]u8,
+
+    pub fn zeroize(self: *KeyPair) void {
+        secureZeroBytes(&self.dk);
+    }
+};
+
+pub const EncapsResult = struct {
+    ciphertext: [CT_LEN]u8,
+    shared_secret: [SS_LEN]u8,
+};
 
 const ZETAS_MONT: [128]i16 = .{
     -1044, -758, -359, -1517, 1493, 1422, 287, 202, -171, 622, 1577, 182, 962, -1202, -1474, 1468,
@@ -47,6 +77,62 @@ const KECCAK_PILN: [24]usize = .{
 
 const Poly = [N]i16;
 const PolyVec = [K]Poly;
+
+inline fn valueBarrierU32(x: u32) u32 {
+    var tmp: u32 = undefined;
+    @as(*volatile u32, &tmp).* = x;
+    return @as(*const volatile u32, &tmp).*;
+}
+
+inline fn ctLtU32(a: u32, b: u32) u32 {
+    return ((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 31) & 1;
+}
+
+inline fn ctGeU32(a: u32, b: u32) u32 {
+    return 1 ^ ctLtU32(a, b);
+}
+
+inline fn ctIsZeroU8(x: u8) u8 {
+    const v: u32 = @as(u32, x);
+    return @intCast(1 ^ (((v | (0 -% v)) >> 31) & 1));
+}
+
+fn ctEqualFixed(comptime len: usize, a: *const [len]u8, b: *const [len]u8) bool {
+    var diff: u8 = 0;
+    var i: usize = 0;
+    while (i < len) : (i += 1) {
+        diff |= a[i] ^ b[i];
+    }
+    return valueBarrierU32(@as(u32, ctIsZeroU8(diff))) == 1;
+}
+
+pub fn secureZeroBytes(buf: []u8) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u8, &buf[i]).* = 0;
+    }
+}
+
+pub fn secureZeroU64(buf: []u64) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile u64, &buf[i]).* = 0;
+    }
+}
+
+pub fn secureZeroI16(buf: []i16) void {
+    var i: usize = 0;
+    while (i < buf.len) : (i += 1) {
+        @as(*volatile i16, &buf[i]).* = 0;
+    }
+}
+
+fn secureZeroPolyVec(v: *PolyVec) void {
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        secureZeroI16(&v[p]);
+    }
+}
 
 inline fn rotl64(x: u64, s: u6) u64 {
     return std.math.rotl(u64, x, s);
@@ -122,6 +208,7 @@ fn keccakF1600(st: *[25]u64) void {
 
 fn keccakSponge(comptime rate: usize, domain_pad: u8, inp: []const u8, out: []u8) void {
     var st: [25]u64 = [_]u64{0} ** 25;
+    defer secureZeroU64(&st);
     var off: usize = 0;
     while (off + rate <= inp.len) : (off += rate) {
         var w: usize = 0;
@@ -131,6 +218,7 @@ fn keccakSponge(comptime rate: usize, domain_pad: u8, inp: []const u8, out: []u8
         keccakF1600(&st);
     }
     var block: [rate]u8 = [_]u8{0} ** rate;
+    defer secureZeroBytes(&block);
     const rem: usize = inp.len - off;
     var bi: usize = 0;
     while (bi < rem) : (bi += 1) {
@@ -147,6 +235,7 @@ fn keccakSponge(comptime rate: usize, domain_pad: u8, inp: []const u8, out: []u8
     var out_off: usize = 0;
     while (out_off < out.len) {
         var sq_buf: [rate]u8 = undefined;
+        defer secureZeroBytes(&sq_buf);
         var sw: usize = 0;
         while (sw < rate / 8) : (sw += 1) {
             storeLe64(sq_buf[sw * 8 .. sw * 8 + 8], st[sw]);
@@ -352,12 +441,14 @@ fn sampleNtt(rho: *const [32]u8, j_byte: u8, i_byte: u8, out: *Poly) void {
 
 fn samplePolyCbd2(sigma: *const [32]u8, nonce: u8, out: *Poly) void {
     var seed_in: [33]u8 = undefined;
+    defer secureZeroBytes(&seed_in);
     var si: usize = 0;
     while (si < 32) : (si += 1) {
         seed_in[si] = sigma[si];
     }
     seed_in[32] = nonce;
     var prf_buf: [128]u8 = undefined;
+    defer secureZeroBytes(&prf_buf);
     shake256(&seed_in, &prf_buf);
 
     var w: usize = 0;
@@ -394,6 +485,34 @@ fn decodePoly12(inp: []const u8, out: *Poly) void {
         const b2: u16 = @as(u16, inp[3 * i + 2]);
         out[2 * i] = @intCast(b0 | ((b1 & 0x0F) << 8));
         out[2 * i + 1] = @intCast((b1 >> 4) | (b2 << 4));
+    }
+}
+
+fn decodePoly12Strict(inp: []const u8, out: *Poly) MlKemError!void {
+    var bad: u32 = 0;
+    var i: usize = 0;
+    while (i < 128) : (i += 1) {
+        const b0: u16 = @as(u16, inp[3 * i]);
+        const b1: u16 = @as(u16, inp[3 * i + 1]);
+        const b2: u16 = @as(u16, inp[3 * i + 2]);
+        const t0: u16 = b0 | ((b1 & 0x0F) << 8);
+        const t1: u16 = (b1 >> 4) | (b2 << 4);
+        bad |= ctGeU32(t0, @as(u32, @intCast(Q)));
+        bad |= ctGeU32(t1, @as(u32, @intCast(Q)));
+        out[2 * i] = @intCast(t0);
+        out[2 * i + 1] = @intCast(t1);
+    }
+    if (valueBarrierU32(bad) != 0) {
+        return MlKemError.InvalidEncapsulationKey;
+    }
+}
+
+pub fn validateEncapsulationKey(ek: *const [EK_LEN]u8) MlKemError!void {
+    var tmp: Poly = undefined;
+    defer secureZeroI16(&tmp);
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        try decodePoly12Strict(ek[p * 384 .. (p + 1) * 384], &tmp);
     }
 }
 
@@ -458,27 +577,25 @@ fn decodePolyV4(inp: []const u8, out: *Poly) void {
     }
 }
 
-fn pkeEncrypt(ek: *const [EK_BYTES]u8, msg: *const [32]u8, coins: *const [32]u8, ct: *[CT_BYTES]u8) void {
-    var t_hat: PolyVec = undefined;
-    var p: usize = 0;
-    while (p < K) : (p += 1) {
-        decodePoly12(ek[p * 384 .. (p + 1) * 384], &t_hat[p]);
-    }
-    var rho: [32]u8 = undefined;
-    var ri: usize = 0;
-    while (ri < 32) : (ri += 1) {
-        rho[ri] = ek[1152 + ri];
-    }
-
+fn pkeEncryptCore(
+    t_hat: *const PolyVec,
+    rho: *const [32]u8,
+    msg: *const [32]u8,
+    coins: *const [32]u8,
+    ct: *[CT_BYTES]u8,
+) void {
     var r_hat: PolyVec = undefined;
+    defer secureZeroPolyVec(&r_hat);
     var e1: PolyVec = undefined;
-    p = 0;
+    defer secureZeroPolyVec(&e1);
+    var p: usize = 0;
     while (p < K) : (p += 1) {
         samplePolyCbd2(coins, @intCast(p), &r_hat[p]);
         polyNtt(&r_hat[p]);
         samplePolyCbd2(coins, @intCast(K + p), &e1[p]);
     }
     var e2: Poly = undefined;
+    defer secureZeroI16(&e2);
     samplePolyCbd2(coins, @intCast(2 * K), &e2);
 
     var u_vec: PolyVec = undefined;
@@ -487,7 +604,7 @@ fn pkeEncrypt(ek: *const [EK_BYTES]u8, msg: *const [32]u8, coins: *const [32]u8,
         var row_at: PolyVec = undefined;
         var col: usize = 0;
         while (col < K) : (col += 1) {
-            sampleNtt(&rho, @intCast(p), @intCast(col), &row_at[col]);
+            sampleNtt(rho, @intCast(p), @intCast(col), &row_at[col]);
         }
         var acc: Poly = undefined;
         polyVecBasemulAcc(&acc, &row_at, &r_hat);
@@ -496,11 +613,12 @@ fn pkeEncrypt(ek: *const [EK_BYTES]u8, msg: *const [32]u8, coins: *const [32]u8,
     }
 
     var v_poly: Poly = undefined;
-    polyVecBasemulAcc(&v_poly, &t_hat, &r_hat);
+    polyVecBasemulAcc(&v_poly, t_hat, &r_hat);
     polyInvNtt(&v_poly);
     polyAdd(&v_poly, &v_poly, &e2);
 
     var mu: Poly = undefined;
+    defer secureZeroI16(&mu);
     var bit_idx: usize = 0;
     while (bit_idx < N) : (bit_idx += 1) {
         const b_shift: u3 = @intCast(bit_idx & 7);
@@ -513,24 +631,57 @@ fn pkeEncrypt(ek: *const [EK_BYTES]u8, msg: *const [32]u8, coins: *const [32]u8,
     encodePolyV4(&v_poly, ct[960..1088]);
 }
 
-fn pkeDecrypt(dk_pke: []const u8, ct: *const [CT_BYTES]u8, msg_out: *[32]u8) void {
+fn pkeEncrypt(ek: *const [EK_BYTES]u8, msg: *const [32]u8, coins: *const [32]u8, ct: *[CT_BYTES]u8) void {
+    var t_hat: PolyVec = undefined;
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        decodePoly12(ek[p * 384 .. (p + 1) * 384], &t_hat[p]);
+    }
+    var rho: [32]u8 = undefined;
+    var ri: usize = 0;
+    while (ri < 32) : (ri += 1) {
+        rho[ri] = ek[1152 + ri];
+    }
+    pkeEncryptCore(&t_hat, &rho, msg, coins, ct);
+}
+
+fn pkeEncryptChecked(
+    ek: *const [EK_BYTES]u8,
+    msg: *const [32]u8,
+    coins: *const [32]u8,
+    ct: *[CT_BYTES]u8,
+) MlKemError!void {
+    var t_hat: PolyVec = undefined;
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        try decodePoly12Strict(ek[p * 384 .. (p + 1) * 384], &t_hat[p]);
+    }
+    var rho: [32]u8 = undefined;
+    var ri: usize = 0;
+    while (ri < 32) : (ri += 1) {
+        rho[ri] = ek[1152 + ri];
+    }
+    pkeEncryptCore(&t_hat, &rho, msg, coins, ct);
+}
+
+fn pkeDecryptCore(s_hat: *const PolyVec, ct: *const [CT_BYTES]u8, msg_out: *[32]u8) void {
     var u_vec: PolyVec = undefined;
     decodeVecU10(ct[0..960], &u_vec);
     var v_poly: Poly = undefined;
     decodePolyV4(ct[960..1088], &v_poly);
 
-    var s_hat: PolyVec = undefined;
     var p: usize = 0;
     while (p < K) : (p += 1) {
-        decodePoly12(dk_pke[p * 384 .. (p + 1) * 384], &s_hat[p]);
         polyNtt(&u_vec[p]);
     }
 
     var su: Poly = undefined;
-    polyVecBasemulAcc(&su, &s_hat, &u_vec);
+    defer secureZeroI16(&su);
+    polyVecBasemulAcc(&su, s_hat, &u_vec);
     polyInvNtt(&su);
 
     var w: Poly = undefined;
+    defer secureZeroI16(&w);
     polySub(&w, &v_poly, &su);
 
     var zi: usize = 0;
@@ -545,6 +696,28 @@ fn pkeDecrypt(dk_pke: []const u8, ct: *const [CT_BYTES]u8, msg_out: *[32]u8) voi
     }
 }
 
+fn pkeDecrypt(dk_pke: []const u8, ct: *const [CT_BYTES]u8, msg_out: *[32]u8) void {
+    var s_hat: PolyVec = undefined;
+    defer secureZeroPolyVec(&s_hat);
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        decodePoly12(dk_pke[p * 384 .. (p + 1) * 384], &s_hat[p]);
+    }
+    pkeDecryptCore(&s_hat, ct, msg_out);
+}
+
+fn pkeDecryptChecked(dk_pke: []const u8, ct: *const [CT_BYTES]u8, msg_out: *[32]u8) MlKemError!void {
+    var s_hat: PolyVec = undefined;
+    defer secureZeroPolyVec(&s_hat);
+    var p: usize = 0;
+    while (p < K) : (p += 1) {
+        decodePoly12Strict(dk_pke[p * 384 .. (p + 1) * 384], &s_hat[p]) catch {
+            return MlKemError.InvalidDecapsulationKey;
+        };
+    }
+    pkeDecryptCore(&s_hat, ct, msg_out);
+}
+
 pub fn keygen(
     d_seed: *const [32]u8,
     z_seed: *const [32]u8,
@@ -552,16 +725,19 @@ pub fn keygen(
     dk_out: *[DK_BYTES]u8,
 ) void {
     var g_in: [33]u8 = undefined;
+    defer secureZeroBytes(&g_in);
     var gi: usize = 0;
     while (gi < 32) : (gi += 1) {
         g_in[gi] = d_seed[gi];
     }
     g_in[32] = @intCast(K);
     var g_out: [64]u8 = undefined;
+    defer secureZeroBytes(&g_out);
     sha3_512(&g_in, &g_out);
 
     var rho: [32]u8 = undefined;
     var sigma: [32]u8 = undefined;
+    defer secureZeroBytes(&sigma);
     var si: usize = 0;
     while (si < 32) : (si += 1) {
         rho[si] = g_out[si];
@@ -569,7 +745,9 @@ pub fn keygen(
     }
 
     var s_hat: PolyVec = undefined;
+    defer secureZeroPolyVec(&s_hat);
     var e_hat: PolyVec = undefined;
+    defer secureZeroPolyVec(&e_hat);
     var p: usize = 0;
     while (p < K) : (p += 1) {
         samplePolyCbd2(&sigma, @intCast(p), &s_hat[p]);
@@ -620,15 +798,18 @@ pub fn encaps(
     sha3_256(ek, &h_ek);
 
     var g_in: [64]u8 = undefined;
+    defer secureZeroBytes(&g_in);
     var i: usize = 0;
     while (i < 32) : (i += 1) {
         g_in[i] = m_seed[i];
         g_in[32 + i] = h_ek[i];
     }
     var kr: [64]u8 = undefined;
+    defer secureZeroBytes(&kr);
     sha3_512(&g_in, &kr);
 
     var coins: [32]u8 = undefined;
+    defer secureZeroBytes(&coins);
     i = 0;
     while (i < 32) : (i += 1) {
         ss_out[i] = kr[i];
@@ -643,19 +824,24 @@ pub fn decaps(
     ss_out: *[SS_BYTES]u8,
 ) void {
     var m_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&m_prime);
     pkeDecrypt(dk[0..1152], ct, &m_prime);
 
     var g_in: [64]u8 = undefined;
+    defer secureZeroBytes(&g_in);
     var i: usize = 0;
     while (i < 32) : (i += 1) {
         g_in[i] = m_prime[i];
         g_in[32 + i] = dk[2336 + i];
     }
     var kr: [64]u8 = undefined;
+    defer secureZeroBytes(&kr);
     sha3_512(&g_in, &kr);
 
     var k_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&k_prime);
     var coins_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&coins_prime);
     i = 0;
     while (i < 32) : (i += 1) {
         k_prime[i] = kr[i];
@@ -663,6 +849,7 @@ pub fn decaps(
     }
 
     var j_in: [32 + CT_BYTES]u8 = undefined;
+    defer secureZeroBytes(&j_in);
     i = 0;
     while (i < 32) : (i += 1) {
         j_in[i] = dk[2368 + i];
@@ -672,6 +859,7 @@ pub fn decaps(
         j_in[32 + ci] = ct[ci];
     }
     var k_bar: [32]u8 = undefined;
+    defer secureZeroBytes(&k_bar);
     shake256(&j_in, &k_bar);
 
     var ek_copy: [EK_BYTES]u8 = undefined;
@@ -698,7 +886,115 @@ pub fn decaps(
     }
 }
 
-export fn pm_mlkem768_keygen(
+pub fn keyGenDeterministic(d_seed: *const [SEED_LEN]u8, z_seed: *const [SEED_LEN]u8) KeyPair {
+    var kp: KeyPair = undefined;
+    keygen(d_seed, z_seed, &kp.ek, &kp.dk);
+    return kp;
+}
+
+pub fn encapsDeterministic(
+    ek: *const [EK_LEN]u8,
+    m_seed: *const [SEED_LEN]u8,
+) MlKemError!EncapsResult {
+    try validateEncapsulationKey(ek);
+    var h_ek: [32]u8 = undefined;
+    sha3_256(ek, &h_ek);
+
+    var g_in: [64]u8 = undefined;
+    defer secureZeroBytes(&g_in);
+    var i: usize = 0;
+    while (i < 32) : (i += 1) {
+        g_in[i] = m_seed[i];
+        g_in[32 + i] = h_ek[i];
+    }
+    var kr: [64]u8 = undefined;
+    defer secureZeroBytes(&kr);
+    sha3_512(&g_in, &kr);
+
+    var coins: [32]u8 = undefined;
+    defer secureZeroBytes(&coins);
+    var res: EncapsResult = undefined;
+    i = 0;
+    while (i < 32) : (i += 1) {
+        res.shared_secret[i] = kr[i];
+        coins[i] = kr[32 + i];
+    }
+    try pkeEncryptChecked(ek, m_seed, &coins, &res.ciphertext);
+    return res;
+}
+
+pub fn decapsChecked(dk: *const [DK_LEN]u8, ct: *const [CT_LEN]u8) MlKemError![SS_LEN]u8 {
+    const ek_pke: *const [EK_BYTES]u8 = dk[1152..2336];
+    const h_stored: *const [32]u8 = dk[2336..2368];
+    var h_check: [32]u8 = undefined;
+    sha3_256(ek_pke, &h_check);
+    if (!ctEqualFixed(32, &h_check, h_stored)) {
+        return MlKemError.InvalidDecapsulationKey;
+    }
+
+    var m_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&m_prime);
+    try pkeDecryptChecked(dk[0..1152], ct, &m_prime);
+
+    var g_in: [64]u8 = undefined;
+    defer secureZeroBytes(&g_in);
+    var i: usize = 0;
+    while (i < 32) : (i += 1) {
+        g_in[i] = m_prime[i];
+        g_in[32 + i] = h_stored[i];
+    }
+    var kr: [64]u8 = undefined;
+    defer secureZeroBytes(&kr);
+    sha3_512(&g_in, &kr);
+
+    var k_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&k_prime);
+    var coins_prime: [32]u8 = undefined;
+    defer secureZeroBytes(&coins_prime);
+    i = 0;
+    while (i < 32) : (i += 1) {
+        k_prime[i] = kr[i];
+        coins_prime[i] = kr[32 + i];
+    }
+
+    var j_in: [32 + CT_BYTES]u8 = undefined;
+    defer secureZeroBytes(&j_in);
+    i = 0;
+    while (i < 32) : (i += 1) {
+        j_in[i] = dk[2368 + i];
+    }
+    var ci: usize = 0;
+    while (ci < CT_BYTES) : (ci += 1) {
+        j_in[32 + ci] = ct[ci];
+    }
+    var k_bar: [32]u8 = undefined;
+    defer secureZeroBytes(&k_bar);
+    shake256(&j_in, &k_bar);
+
+    var ct_prime: [CT_BYTES]u8 = undefined;
+    pkeEncryptChecked(ek_pke, &m_prime, &coins_prime, &ct_prime) catch {
+        return MlKemError.InvalidDecapsulationKey;
+    };
+
+    var diff: u8 = 0;
+    ci = 0;
+    while (ci < CT_BYTES) : (ci += 1) {
+        diff |= ct[ci] ^ ct_prime[ci];
+    }
+    const diff_u32: u32 = @as(u32, diff);
+    const mask_u32: u32 = @as(u32, 0) -% ((diff_u32 | (@as(u32, 0) -% diff_u32)) >> 31);
+    const mask: u8 = @truncate(mask_u32);
+    const inv_mask: u8 = ~mask;
+
+    var ss_out: [SS_LEN]u8 = undefined;
+    i = 0;
+    while (i < SS_LEN) : (i += 1) {
+        ss_out[i] = (k_prime[i] & inv_mask) | (k_bar[i] & mask);
+    }
+    return ss_out;
+}
+
+pub export fn pm_mlkem768_keygen(
     d_seed: *const [32]u8,
     z_seed: *const [32]u8,
     ek_out: *[EK_BYTES]u8,
@@ -708,22 +1004,27 @@ export fn pm_mlkem768_keygen(
     return 0;
 }
 
-export fn pm_mlkem768_encaps(
+pub export fn pm_mlkem768_encaps(
     ek: *const [EK_BYTES]u8,
     m_seed: *const [32]u8,
     ct_out: *[CT_BYTES]u8,
     ss_out: *[SS_BYTES]u8,
 ) i32 {
-    encaps(ek, m_seed, ct_out, ss_out);
+    var res = encapsDeterministic(ek, m_seed) catch return -1;
+    defer secureZeroBytes(&res.shared_secret);
+    ct_out.* = res.ciphertext;
+    ss_out.* = res.shared_secret;
     return 0;
 }
 
-export fn pm_mlkem768_decaps(
+pub export fn pm_mlkem768_decaps(
     dk: *const [DK_BYTES]u8,
     ct: *const [CT_BYTES]u8,
     ss_out: *[SS_BYTES]u8,
 ) i32 {
-    decaps(dk, ct, ss_out);
+    var ss = decapsChecked(dk, ct) catch return -1;
+    defer secureZeroBytes(&ss);
+    ss_out.* = ss;
     return 0;
 }
 
@@ -742,9 +1043,28 @@ test "ml_kem_768_fips203_keygen_encaps_decaps_and_implicit_reject" {
     var dk: [DK_BYTES]u8 = undefined;
     try std.testing.expectEqual(@as(i32, 0), pm_mlkem768_keygen(&d_seed, &z_seed, &ek, &dk));
 
+    const exp_ek_prefix = [16]u8{
+        0x29, 0x8a, 0xa1, 0x0d, 0x42, 0x3c, 0x8d, 0xda,
+        0x06, 0x9d, 0x02, 0xbc, 0x59, 0xe6, 0xcd, 0xf0,
+    };
+    try std.testing.expectEqualSlices(u8, &exp_ek_prefix, ek[0..16]);
+
     var ct: [CT_BYTES]u8 = undefined;
     var ss_enc: [SS_BYTES]u8 = undefined;
     try std.testing.expectEqual(@as(i32, 0), pm_mlkem768_encaps(&ek, &m_seed, &ct, &ss_enc));
+
+    const exp_ct_prefix = [16]u8{
+        0x69, 0x5a, 0x60, 0xd9, 0xc7, 0x9f, 0x08, 0x34,
+        0x3e, 0xd9, 0xff, 0x58, 0x02, 0x58, 0x20, 0x63,
+    };
+    const exp_ss = [32]u8{
+        0x9c, 0xdd, 0xd0, 0x89, 0xff, 0xe7, 0x0e, 0x39,
+        0x96, 0xe7, 0x6f, 0x7c, 0x8d, 0x06, 0x74, 0x6d,
+        0xf3, 0x4d, 0x07, 0xe8, 0x65, 0x7b, 0xc0, 0xfc,
+        0xf2, 0xbb, 0x0e, 0x1c, 0x30, 0x84, 0xae, 0xa1,
+    };
+    try std.testing.expectEqualSlices(u8, &exp_ct_prefix, ct[0..16]);
+    try std.testing.expectEqualSlices(u8, &exp_ss, &ss_enc);
 
     var ss_dec: [SS_BYTES]u8 = undefined;
     try std.testing.expectEqual(@as(i32, 0), pm_mlkem768_decaps(&dk, &ct, &ss_dec));
@@ -761,6 +1081,31 @@ test "ml_kem_768_fips203_keygen_encaps_decaps_and_implicit_reject" {
         any_diff |= ss_enc[idx] ^ ss_bad[idx];
     }
     try std.testing.expect(any_diff != 0);
+
+    var bad_ek: [EK_BYTES]u8 = ek;
+    bad_ek[0] = 0x01;
+    bad_ek[1] = 0x0D;
+    try std.testing.expectError(MlKemError.InvalidEncapsulationKey, validateEncapsulationKey(&bad_ek));
+    try std.testing.expectError(MlKemError.InvalidEncapsulationKey, encapsDeterministic(&bad_ek, &m_seed));
+    try std.testing.expectEqual(@as(i32, -1), pm_mlkem768_encaps(&bad_ek, &m_seed, &ct, &ss_bad));
+
+    var bad_dk: [DK_BYTES]u8 = dk;
+    bad_dk[2336] ^= 0xFF;
+    try std.testing.expectError(MlKemError.InvalidDecapsulationKey, decapsChecked(&bad_dk, &ct));
+    try std.testing.expectEqual(@as(i32, -1), pm_mlkem768_decaps(&bad_dk, &ct, &ss_bad));
+
+    var kp = keyGenDeterministic(&d_seed, &z_seed);
+    try std.testing.expectEqualSlices(u8, &exp_ek_prefix, kp.ek[0..16]);
+    kp.zeroize();
+    for (kp.dk) |b| try std.testing.expectEqual(@as(u8, 0), b);
+
+    var z_u64 = [_]u64{0xCAFE_BABE_DEAD_BEEF} ** 4;
+    secureZeroU64(&z_u64);
+    for (z_u64) |v| try std.testing.expectEqual(@as(u64, 0), v);
+
+    var z_i16 = [_]i16{-1664} ** 8;
+    secureZeroI16(&z_i16);
+    for (z_i16) |v| try std.testing.expectEqual(@as(i16, 0), v);
 }
 
 test "ml_kem_768_barrett_and_ct_compress_bounds" {

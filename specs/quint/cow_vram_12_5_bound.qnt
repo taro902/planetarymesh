@@ -88,4 +88,9 @@ module cow_vram_12_5_bound {
 
   val inv_valid_group_index =
     frozenGroup >= -1 and frozenGroup < NUM_GROUPS
+
+  val invAll =
+    inv_cow_ceiling_12_5_pct
+      and inv_single_group_frozen
+      and inv_valid_group_index
 }

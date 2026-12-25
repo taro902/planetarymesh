@@ -173,4 +173,26 @@ mod tests {
         assert_eq!(pm_abi_version(), SAB_ABI_VERSION);
         assert_eq!(pm_sab_total_bytes(), SAB_TOTAL_BYTES);
     }
+
+    #[test]
+    fn prop_sab_exports_null_zero_max_and_misaligned() {
+        assert_eq!(pm_abi_version(), 1);
+        assert_eq!(pm_sab_total_bytes(), 5_115_904);
+        assert_eq!(unsafe { pm_sab_init(core::ptr::null_mut(), 0) }, 0);
+        assert_eq!(unsafe { pm_sab_init(core::ptr::null_mut(), usize::MAX) }, 0);
+        assert_eq!(unsafe { pm_sab_validate(core::ptr::null(), 0) }, 0);
+        assert_eq!(unsafe { pm_sab_validate(core::ptr::null(), usize::MAX) }, 0);
+        assert_eq!(unsafe { pm_sab_get_plane_state(core::ptr::null(), 0) }, 0);
+        assert_eq!(unsafe { pm_sab_get_plane_state(core::ptr::null(), usize::MAX) }, 0);
+
+        let mut small = [0u8; 64];
+        let mis = unsafe { small.as_mut_ptr().add(1) };
+        assert_eq!(unsafe { pm_sab_init(mis, SAB_TOTAL_BYTES) }, 0);
+        assert_eq!(unsafe { pm_sab_validate(mis, SAB_TOTAL_BYTES) }, 0);
+        assert_eq!(unsafe { pm_sab_get_plane_state(mis, SAB_TOTAL_BYTES) }, 0);
+        let top_page = core::ptr::without_provenance_mut::<u8>(usize::MAX & !4095);
+        assert_eq!(unsafe { pm_sab_init(top_page, SAB_TOTAL_BYTES) }, 0);
+        assert_eq!(unsafe { pm_sab_validate(top_page.cast_const(), SAB_TOTAL_BYTES) }, 0);
+        assert_eq!(unsafe { pm_sab_get_plane_state(top_page.cast_const(), SAB_TOTAL_BYTES) }, 0);
+    }
 }

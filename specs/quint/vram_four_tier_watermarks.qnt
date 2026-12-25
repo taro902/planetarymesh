@@ -66,4 +66,10 @@ module vram_four_tier_watermarks {
 
   val inv_quantum_aligned =
     allocatedMib % QUANTUM_MIB == 0
+
+  val invAll =
+    inv_never_exceeds_safe_cap
+      and inv_no_prefetch_above_green
+      and inv_no_speculation_at_red_or_emergency
+      and inv_quantum_aligned
 }

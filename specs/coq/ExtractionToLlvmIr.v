@@ -1,6 +1,7 @@
 From Coq Require Import ZArith String List Bool.
 From PlanetaryMeshCrypto Require Import
   FieldMersenne61
+  FieldMersenne61Ext2
   FieldGF256Simd
   Curve25519ConstantTime
   Ristretto255Ecvrf.
@@ -80,6 +81,12 @@ Record llvm_kernel_manifest : Type := mk_manifest {
 Definition fiat_mersenne61_manifest : llvm_kernel_manifest :=
   mk_manifest "pm_fiat_mersenne61_mul"%string "fiat_mersenne61.ll"%string 61%nat true.
 
+Definition fiat_mersenne61_ext2_manifest : llvm_kernel_manifest :=
+  mk_manifest "pm_fiat_m61_ext2_mul"%string "fiat_mersenne61_ext2.ll"%string 122%nat true.
+
+Definition fiat_mersenne61_ext2_sqr_manifest : llvm_kernel_manifest :=
+  mk_manifest "pm_fiat_m61_ext2_sqr"%string "fiat_mersenne61_ext2.ll"%string 122%nat true.
+
 Definition fiat_gf256_manifest : llvm_kernel_manifest :=
   mk_manifest "pm_fiat_gf256_mul_simd"%string "fiat_gf256.ll"%string 8%nat true.
 
@@ -88,6 +95,19 @@ Definition fiat_curve25519_manifest : llvm_kernel_manifest :=
 
 Theorem all_extracted_manifests_certified :
   constant_time_certified fiat_mersenne61_manifest = true /\
+  constant_time_certified fiat_mersenne61_ext2_manifest = true /\
+  constant_time_certified fiat_mersenne61_ext2_sqr_manifest = true /\
   constant_time_certified fiat_gf256_manifest = true /\
   constant_time_certified fiat_curve25519_manifest = true.
 Proof. repeat split; reflexivity. Qed.
+
+Theorem fiat_mersenne61_ext2_refinement_sound :
+  forall u v : FieldMersenne61Ext2.Ext2,
+    FieldMersenne61Ext2.ext2_mul_karatsuba u v = FieldMersenne61Ext2.ext2_mul u v /\
+    FieldMersenne61Ext2.ext2_sqr u = FieldMersenne61Ext2.ext2_mul u u.
+Proof.
+  intros u v.
+  split.
+  - exact (FieldMersenne61Ext2.ext2_mul_karatsuba_eq_mul u v).
+  - exact (FieldMersenne61Ext2.ext2_sqr_eq_mul u).
+Qed.

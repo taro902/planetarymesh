@@ -81,10 +81,17 @@ pub const fn eval_exp2_unit_q824(frac_q824: i64) -> i64 {
 
 #[inline]
 pub const fn ceil_div_2pow24(x: i64) -> i32 {
-    if x >= 0 {
-        ((x + Q824_ONE - 1) >> 24) as i32
+    let q = if x >= 0 {
+        ((x as i128) + (Q824_ONE as i128) - 1) >> 24
     } else {
-        -((-x) >> 24) as i32
+        -((x.unsigned_abs() >> 24) as i128)
+    };
+    if q > (i32::MAX as i128) {
+        i32::MAX
+    } else if q < (i32::MIN as i128) {
+        i32::MIN
+    } else {
+        q as i32
     }
 }
 
@@ -215,7 +222,7 @@ pub fn accumulate_attention_block(
         }
         let score = q824_mul_trunc(dot.to_i128() as i64, inv_sqrt_d_q824);
         let score_log2 = q824_mul_trunc(score, LOG2_E_Q824);
-        let u = score_log2 - max_log2_q824;
+        let u = score_log2.saturating_sub(max_log2_q824);
         let w = eval_exp2_nonpositive_q824(u);
         partial.denom = partial.denom.add(SuperAcc72::from_i64(w));
         for d in 0..head_dim {
@@ -342,5 +349,24 @@ mod tests {
             merged = next;
         }
         assert_eq!(merged.finalize_q824(), Some(ref_out));
+    }
+
+    #[test]
+    fn prop_ceil_div_2pow24_extremes_and_attention_edges() {
+        assert_eq!(ceil_div_2pow24(0), 0);
+        assert_eq!(ceil_div_2pow24(1), 1);
+        assert_eq!(ceil_div_2pow24(-1), 0);
+        assert_eq!(ceil_div_2pow24(Q824_ONE), 1);
+        assert_eq!(ceil_div_2pow24(Q824_ONE + 1), 2);
+        assert_eq!(ceil_div_2pow24(-Q824_ONE), -1);
+        assert_eq!(ceil_div_2pow24(-Q824_ONE - 1), -1);
+        assert_eq!(ceil_div_2pow24(i64::MIN), i32::MIN);
+        assert_eq!(ceil_div_2pow24(i64::MAX), i32::MAX);
+        let q = [Q824_ONE as i32, 0];
+        let k = [Q824_ONE as i32, 0, -(Q824_ONE as i32), 0];
+        let v = [Q824_ONE as i32, -Q824_ONE as i32, 0, Q824_ONE as i32];
+        assert!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 2, 1).is_some());
+        assert_eq!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 0, 1), None);
+        assert_eq!(deterministic_flash_attention_row(&q, &k, &v, Q824_ONE, 2, 0), None);
     }
 }

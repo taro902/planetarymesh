@@ -288,4 +288,33 @@ mod tests {
             &mut tv
         ));
     }
+
+    #[test]
+    fn prop_bisection16_all_boundary_fault_positions() {
+        for &fault_op in &[1u64, 2, 16, 65_535, 65_536, 1_048_575, 1_048_576] {
+            let mut st = Bisection16State::new(1 << 20);
+            while !st.is_localized() {
+                let pts = st.boundaries();
+                let mut w_dig = [[0u8; 32]; BISECTION_ARITY + 1];
+                let mut a_dig = [[0u8; 32]; BISECTION_ARITY + 1];
+                for i in 0..=BISECTION_ARITY {
+                    if pts[i] >= fault_op {
+                        w_dig[i][0] = 0x55;
+                    }
+                    a_dig[i][0] = 0x00;
+                }
+                let Some(next) = st.narrow(&w_dig, &a_dig) else {
+                    assert!(core::hint::black_box(false));
+                    return;
+                };
+                st = next;
+            }
+            assert!(st.rounds_taken <= 5);
+            assert!(st.lo < fault_op && fault_op <= st.hi);
+        }
+        assert_eq!(Bisection16State::max_rounds_for_ops(0), 0);
+        assert_eq!(Bisection16State::max_rounds_for_ops(1), 0);
+        assert_eq!(Bisection16State::max_rounds_for_ops(16), 1);
+        assert_eq!(Bisection16State::max_rounds_for_ops(17), 2);
+    }
 }

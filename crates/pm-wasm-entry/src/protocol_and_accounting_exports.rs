@@ -655,7 +655,7 @@ pub unsafe extern "C" fn pm_lora_byzantine_clip_check(
     let Some(needed_bytes) = elem_count.checked_mul(8) else {
         return -1;
     };
-    if grads_bytes < needed_bytes || !check_ptr_range(grads_ptr.addr(), needed_bytes) {
+    if !check_ptr_range(grads_ptr.addr(), grads_bytes) || grads_bytes < needed_bytes {
         return -1;
     }
     let max_l2_norm_sq = u128::from(max_norm_sq_lo) | (u128::from(max_norm_sq_hi) << 64);
@@ -770,7 +770,7 @@ pub unsafe extern "C" fn pm_sab_cl17_cl24_probe(
         let Some(base_byte) = base_word.checked_mul(4) else {
             return -5;
         };
-        if sab_len < needed_bytes || !check_ptr_range(sab_ptr.addr(), needed_bytes) {
+        if !check_ptr_range(sab_ptr.addr(), sab_len) || sab_len < needed_bytes {
             return -5;
         }
         let mut line_words = [0i32; CACHE_LINE_WORDS];
@@ -1283,5 +1283,66 @@ mod tests {
             "sab corrupt magic rejected",
         )?;
         Ok(())
+    }
+
+    #[test]
+    fn prop_protocol_accounting_exports_adversarial_c_abi_bounds() {
+        let mut out16 = [0u8; 16];
+        let mut out80 = [0u8; SUMCHECK_OUT_BYTES];
+        assert_eq!(unsafe { pm_mla_q2_pack_verify(255, 255, 255, 255, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_mla_q2_pack_verify(255, 0, 0, 0, out16.as_mut_ptr(), usize::MAX) }, -2);
+        assert_eq!(unsafe { pm_e8p_code_verify(255, 255, 255, 255, core::ptr::null_mut(), 0) }, -1);
+        let _ = unsafe { pm_e8p_code_verify(255, 255, 255, 255, out16.as_mut_ptr(), 4) };
+
+        assert_eq!(unsafe { pm_prover_fp61_ext2_limb_step(core::ptr::null(), core::ptr::null(), 0, u32::MAX, core::ptr::null_mut(), 0) }, -1);
+        let zero16 = [0u8; 16];
+        assert_eq!(unsafe { pm_prover_fp61_ext2_limb_step(zero16.as_ptr(), zero16.as_ptr(), 16, u32::MAX, out16.as_mut_ptr(), 16) }, -3);
+        let noncan = [0xFFu8; 16];
+        assert_eq!(unsafe { pm_prover_fp61_ext2_limb_step(noncan.as_ptr(), out16.as_ptr(), 16, 0, out16.as_mut_ptr(), 16) }, -2);
+
+        assert_eq!(unsafe { pm_prover_sumcheck_round_eval(core::ptr::null(), usize::MAX, u32::MAX, core::ptr::null_mut(), usize::MAX) }, -1);
+        assert_eq!(unsafe { pm_prover_sumcheck_round_eval(out80.as_ptr(), usize::MAX, u32::MAX, out80.as_mut_ptr(), usize::MAX) }, -2);
+        assert_eq!(unsafe { pm_prover_sumcheck_round_eval(out80.as_ptr(), 0, 2, out80.as_mut_ptr(), 0) }, -1);
+
+        assert_eq!(unsafe { pm_eagle3_speedup_check(0, u32::MAX, u32::MAX, u32::MAX, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_eagle3_speedup_check(0, u32::MAX, u32::MAX, u32::MAX, out16.as_mut_ptr(), 12) }, -2);
+        assert_eq!(pm_disagg_kv_handoff_validate(0, 0, 0), -1);
+        assert_eq!(pm_disagg_kv_handoff_validate(u32::MAX, u32::MAX, u32::MAX), -1);
+
+        assert_eq!(pm_mpc_fss_dpf_point_eval(u32::MAX, u32::MAX, u32::MAX, 0, 0), -1);
+        assert_eq!(pm_mpc_fss_dpf_point_eval(0, 0, 0, 0, 0), -1);
+        assert_eq!(pm_mpc_fss_dcf_eval(u32::MAX, u32::MAX, u32::MAX, u32::MAX, 0, 0), -1);
+
+        let ctx = b"c";
+        let msg = b"m";
+        assert_eq!(unsafe { pm_pq_sig_envelope_verify(core::ptr::null(), 0, core::ptr::null(), 0, i64::MIN, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_pq_sig_envelope_verify(ctx.as_ptr(), usize::MAX, msg.as_ptr(), usize::MAX, i64::MIN, out16.as_mut_ptr(), 4) }, -2);
+        assert!(unsafe { pm_pq_sig_envelope_verify(ctx.as_ptr(), ctx.len(), msg.as_ptr(), msg.len(), i64::MIN + 1, out16.as_mut_ptr(), 4) } > 0);
+        assert!(unsafe { pm_pq_sig_envelope_verify(ctx.as_ptr(), ctx.len(), msg.as_ptr(), msg.len(), i64::MAX, out16.as_mut_ptr(), 4) } > 0);
+
+        assert_eq!(unsafe { pm_loopix_delay_verify(0, 0, u32::MAX, u32::MAX, u32::MAX, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_loopix_delay_verify(0, 0, u32::MAX, u32::MAX, u32::MAX, out16.as_mut_ptr(), 12) }, -2);
+        assert_eq!(unsafe { pm_loopix_delay_verify(1, 0, 0, 0, 0, out16.as_mut_ptr(), 12) }, -3);
+
+        assert_eq!(unsafe { pm_rln_nullifier_check(0, u64::MAX, core::ptr::null(), 0, core::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { pm_rln_nullifier_check(0, u64::MAX, ctx.as_ptr(), usize::MAX, msg.as_ptr(), usize::MAX) }, -1);
+        assert_eq!(unsafe { pm_rln_nullifier_check(u64::MAX, u64::MAX, ctx.as_ptr(), ctx.len(), msg.as_ptr(), msg.len()) }, -2);
+
+        assert_eq!(unsafe { pm_megakernel_tile_plan(0, 0, 0, 0, 0, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_megakernel_tile_plan(u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, out16.as_mut_ptr(), 12) }, -2);
+        assert_eq!(unsafe { pm_latticefold_ajtai_digest(u32::MAX, core::ptr::null_mut(), 0) }, -1);
+        assert!(unsafe { pm_latticefold_ajtai_digest(u32::MAX, out16.as_mut_ptr(), 8) } >= 0);
+
+        assert_eq!(unsafe { pm_lora_byzantine_clip_check(core::ptr::null_mut(), 0, 0, 0, 0) }, -1);
+        assert_eq!(unsafe { pm_lora_byzantine_clip_check(out16.as_mut_ptr(), usize::MAX, usize::MAX, u64::MAX, u64::MAX) }, -2);
+        assert_eq!(unsafe { pm_lora_byzantine_clip_check(out16.as_mut_ptr(), 8, 1, 0, 0) }, -4);
+
+        let _ = pm_tit_for_tat_credit_step(u64::MAX, u64::MAX, u64::MAX, u64::MAX, u64::MAX);
+        assert_eq!(pm_tit_for_tat_credit_step(0, 0, 0, 0, 0), -1);
+
+        assert_eq!(unsafe { pm_sab_cl17_cl24_probe(u32::MAX, u32::MAX, core::ptr::null(), usize::MAX, core::ptr::null_mut(), 0) }, -1);
+        assert_eq!(unsafe { pm_sab_cl17_cl24_probe(u32::MAX, 0, core::ptr::null(), 0, out16.as_mut_ptr(), 4) }, -3);
+        assert_eq!(unsafe { pm_sab_cl17_cl24_probe(17, u32::MAX, core::ptr::null(), 0, out16.as_mut_ptr(), 4) }, -4);
+        assert_eq!(unsafe { pm_sab_cl17_cl24_probe(17, 0, out16.as_ptr(), usize::MAX, out16.as_mut_ptr(), 4) }, -5);
     }
 }

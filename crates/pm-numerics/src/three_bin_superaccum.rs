@@ -163,7 +163,7 @@ impl SuperAccum3Bin {
         }
         let shift = (exp2 as i64) - ((self.anchor_exp as i64) - 71);
         let scaled: i128 = if shift >= 0 {
-            if shift >= 72 {
+            if shift >= 72 || shift + (bit_len as i64) > 111 {
                 return;
             }
             (signed_val as i128) << (shift as u32)
@@ -337,5 +337,71 @@ mod tests {
         right.add_f32(fwd[4]);
         right.add_f32(fwd[5]);
         assert_eq!(SuperAccum3Bin::merge(left, right).to_f32().to_bits(), expected.to_bits());
+    }
+
+    fn xorshift64(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    #[test]
+    fn prop_superaccum_permutation_invariance_100_shuffles() {
+        let base = [
+            1.0e12f32, -1.0e12, 1.0e6, 0.25, -1.0e6, -0.125, 42.5, -17.75,
+            0.0625, 1.0 / 1024.0, -0.0625, 128.0, -128.0, 3.0, -0.5, 0.000_976_562_5,
+        ];
+        let reference = deterministic_sum_f32(&base).to_bits();
+        let mut buf = base;
+        let mut rng = 0xA5A5_5A5A_1234_9876u64;
+        for _ in 0..100 {
+            let mut i = buf.len();
+            while i > 1 {
+                i -= 1;
+                let j = (xorshift64(&mut rng) as usize) % (i + 1);
+                buf.swap(i, j);
+            }
+            assert_eq!(deterministic_sum_f32(&buf).to_bits(), reference);
+        }
+    }
+
+    #[test]
+    fn prop_superaccum_special_values_and_dyadic_extremes() {
+        assert_eq!(deterministic_sum_f32(&[]).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(
+            deterministic_sum_f32(&[f32::from_bits(0x0000_0001), f32::from_bits(0x8000_0000)]).to_bits(),
+            CANONICAL_ZERO_BITS
+        );
+        assert_eq!(
+            deterministic_sum_f32(&[1.0, f32::INFINITY, -2.0]).to_bits(),
+            POS_INF_BITS
+        );
+        assert_eq!(
+            deterministic_sum_f32(&[1.0, f32::NEG_INFINITY, 2.0]).to_bits(),
+            NEG_INF_BITS
+        );
+        assert_eq!(
+            deterministic_sum_f32(&[f32::INFINITY, f32::NEG_INFINITY]).to_bits(),
+            CANONICAL_NAN_BITS
+        );
+        assert_eq!(
+            deterministic_sum_f32(&[1.0, f32::from_bits(0x7F80_0001)]).to_bits(),
+            CANONICAL_NAN_BITS
+        );
+
+        let mut acc = SuperAccum3Bin::new();
+        acc.add_dyadic_i64(i64::MIN, i32::MAX);
+        acc.add_dyadic_i64(i64::MAX, i32::MAX);
+        acc.add_dyadic_i64(1, -126);
+        assert!(acc.to_f32().is_finite() || acc.to_f32().is_infinite());
+
+        let mut empty = SuperAccum3Bin::new();
+        empty.add_f32(f32::INFINITY);
+        let mut neg = SuperAccum3Bin::new();
+        neg.add_f32(f32::NEG_INFINITY);
+        assert_eq!(SuperAccum3Bin::merge(empty, neg).to_f32().to_bits(), CANONICAL_NAN_BITS);
     }
 }

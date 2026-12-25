@@ -221,4 +221,23 @@ mod tests {
         let _ = unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS) };
         assert_eq!(unsafe { pm_compute_verify_golden_64vec(ptr, GOLDEN_OUTPUT_WORDS - 1) }, 0);
     }
+
+    #[test]
+    fn prop_compute_exports_adversarial_c_abi_bounds() {
+        assert_eq!(pm_compute_init(0, 0), 1);
+        assert_eq!(pm_compute_init(u32::MAX, usize::MAX), 1);
+        let _ = unsafe { pm_compute_step_thermal(core::ptr::null_mut(), 0, f32::NAN, f32::INFINITY) };
+        let _ = unsafe { pm_compute_step_thermal(core::ptr::null_mut(), usize::MAX, -1.0, 0.0) };
+        let _ = pm_compute_select_gemm_kernel(0, 0, 0, 0.0, 0);
+        let _ = pm_compute_select_gemm_kernel(u32::MAX, u32::MAX, u32::MAX, f32::NAN, u32::MAX);
+        let _ = pm_compute_eval_vram_watermark(0, 0);
+        let _ = pm_compute_eval_vram_watermark(usize::MAX, usize::MAX);
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(core::ptr::null(), 0) }, 0);
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(core::ptr::null(), GOLDEN_OUTPUT_WORDS) }, 0);
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(core::ptr::null(), usize::MAX) }, 0);
+        let mut small = [0u32; 4];
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(small.as_ptr(), usize::MAX) }, 0);
+        small[0] = 1;
+        assert_eq!(unsafe { pm_compute_verify_golden_64vec(small.as_ptr(), 4) }, 0);
+    }
 }

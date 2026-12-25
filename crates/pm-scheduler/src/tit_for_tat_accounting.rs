@@ -523,4 +523,103 @@ mod tests {
         ensure(ledger.reciprocity_q16(999) == Err(TitForTatError::UnknownPeer))?;
         ensure(ledger.throttle_bps(999) == Err(TitForTatError::UnknownPeer))
     }
+
+    #[test]
+    fn prop_tft_1000_adversarial_epochs_conservation_and_sybil_debt_cap() -> Result<(), TitForTatError> {
+        let cfg = TitForTatConfig {
+            max_credit_window: 5_000,
+            max_debt_cap: 300,
+            decay_bps: 750,
+            min_reciprocity_bps: 7_500,
+            throttle_floor_bps: 1_000,
+        };
+        let mut ledger = TitForTatLedger::new(cfg)?;
+        for peer in 0..TFT_MAX_PEERS as u64 {
+            ledger.register_peer(peer)?;
+        }
+        let mut rng = 0x7F70_1000_ABCD_EF01u64;
+        let mut sybil_throttles = 0u64;
+        for _epoch in 0..1_000usize {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let r = z ^ (z >> 31);
+
+            let honest = r % 32;
+            let sybil = 32 + ((r >> 8) % 32);
+            let work = ((r >> 16) % 2_000) + 1;
+            let consume = ((r >> 28) % 1_500) + 1;
+
+            let _ = ledger.record_verified_contribution(honest, work)?;
+            let _ = ledger.request_compute_consumption(honest, consume);
+            if ledger.request_compute_consumption(sybil, cfg.max_debt_cap + 1)
+                == Err(TitForTatError::DebtCapExceeded)
+            {
+                sybil_throttles += 1;
+            }
+            let _ = ledger.apply_epoch_decay()?;
+
+            ensure(ledger.check_conservation_invariant())?;
+            for p in [honest, sybil] {
+                let acct = ledger.account(p)?;
+                ensure(acct.credit_balance <= cfg.max_credit_window)?;
+                ensure(acct.debt_balance <= cfg.max_debt_cap)?;
+                let th = ledger.throttle_bps(p)?;
+                ensure((cfg.throttle_floor_bps..=BPS_SCALE).contains(&th))?;
+            }
+        }
+        ensure(sybil_throttles == 1_000)
+    }
+
+    #[test]
+    fn prop_tft_decay_and_reciprocity_monotonicity() -> Result<(), TitForTatError> {
+        let cfg_zero = TitForTatConfig {
+            decay_bps: 0,
+            ..default_config()
+        };
+        let mut l0 = TitForTatLedger::new(cfg_zero)?;
+        l0.register_peer(1)?;
+        let _ = l0.record_verified_contribution(1, 500)?;
+        ensure(l0.apply_epoch_decay()? == 0)?;
+        ensure(l0.account(1)?.credit_balance == 500)?;
+
+        let cfg_full = TitForTatConfig {
+            decay_bps: BPS_SCALE,
+            ..default_config()
+        };
+        let mut lf = TitForTatLedger::new(cfg_full)?;
+        lf.register_peer(1)?;
+        let _ = lf.record_verified_contribution(1, 777)?;
+        ensure(lf.apply_epoch_decay()? == 777)?;
+        ensure(lf.account(1)?.credit_balance == 0)?;
+        ensure(lf.check_conservation_invariant())?;
+
+        let mut lm = TitForTatLedger::new(default_config())?;
+        lm.register_peer(1)?;
+        let _ = lm.request_compute_consumption(1, 200)?;
+        let mut prev_bps = lm.throttle_bps(1)?;
+        for _ in 0..8 {
+            let _ = lm.record_verified_contribution(1, 25)?;
+            let cur_bps = lm.throttle_bps(1)?;
+            ensure(cur_bps >= prev_bps)?;
+            prev_bps = cur_bps;
+        }
+        ensure(prev_bps == BPS_SCALE)
+    }
+
+    #[test]
+    fn prop_tft_min_reciprocity_zero_no_div_by_zero() -> Result<(), TitForTatError> {
+        let cfg = TitForTatConfig {
+            max_credit_window: 100,
+            max_debt_cap: 100,
+            decay_bps: 0,
+            min_reciprocity_bps: 0,
+            throttle_floor_bps: 0,
+        };
+        let mut ledger = TitForTatLedger::new(cfg)?;
+        ledger.register_peer(42)?;
+        let _ = ledger.request_compute_consumption(42, 50)?;
+        ensure(ledger.throttle_bps(42)? == BPS_SCALE)
+    }
 }

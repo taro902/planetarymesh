@@ -331,4 +331,58 @@ mod tests {
         }
         assert_eq!(dot_int8_rns4_exact(&a, &b), Some(ref_sum));
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_rns4_rns5_stress_roundtrip_and_boundaries() {
+        let mut rng = 0x51A7_C0DE_4455_6677u64;
+        let span4 = (M4_HALF as u128) * 2 + 1;
+        let span5 = (M5_HALF as u128) * 2 + 1;
+        for _ in 0..2_048 {
+            let r4 = splitmix64(&mut rng) as u128;
+            let v4 = ((r4 % span4) as i128 - (M4_HALF as i128)) as i64;
+            let Some(res4) = decompose_rns4(v4) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(reconstruct_rns4_i64(res4), Some(v4));
+            let exp4 = (v4 as i128).rem_euclid(P61_MOD as i128) as u64;
+            assert_eq!(project_rns4_to_m61(res4), Some(exp4));
+
+            let r5 = splitmix64(&mut rng) as u128;
+            let v5 = ((r5 % span5) as i128 - (M5_HALF as i128)) as i64;
+            let Some(res5) = decompose_rns5(v5) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(reconstruct_rns5_i64(res5), Some(v5));
+            let exp5 = (v5 as i128).rem_euclid(P61_MOD as i128) as u64;
+            assert_eq!(project_rns5_to_m61(res5), Some(exp5));
+        }
+        assert_eq!(decompose_rns4(M4_HALF + 1), None);
+        assert_eq!(decompose_rns4(-M4_HALF - 1), None);
+        assert_eq!(decompose_rns5(M5_HALF + 1), None);
+        assert_eq!(decompose_rns5(-M5_HALF - 1), None);
+        assert_eq!(reconstruct_rns4_i64([251, 0, 0, 0]), None);
+        assert_eq!(reconstruct_rns5_i64([0, 0, 0, 0, 229]), None);
+    }
+
+    #[test]
+    fn prop_rns_tier_selection_monotonicity_and_overflow() {
+        assert_eq!(select_exact_rns_tier(u64::MAX, u64::MAX, u64::MAX), RnsBaseTier::RequiresSplitK);
+        assert_eq!(select_exact_rns_tier(0, u64::MAX, u64::MAX), RnsBaseTier::Rns4Vec4);
+        assert_eq!(select_exact_rns_tier(1, M4_HALF as u64, 1), RnsBaseTier::Rns4Vec4);
+        assert_eq!(select_exact_rns_tier(1, (M4_HALF as u64) + 1, 1), RnsBaseTier::Rns5Fast);
+        assert_eq!(select_exact_rns_tier(1, M5_HALF as u64, 1), RnsBaseTier::Rns5Fast);
+        assert_eq!(select_exact_rns_tier(1, (M5_HALF as u64) + 1, 1), RnsBaseTier::Rns8Full);
+        assert_eq!(select_exact_rns_tier(1, M8_HALF as u64, 1), RnsBaseTier::Rns8Full);
+        assert_eq!(select_exact_rns_tier(1, (M8_HALF as u64) + 1, 1), RnsBaseTier::RequiresSplitK);
+    }
 }

@@ -169,4 +169,27 @@ mod tests {
         assert_eq!(unsafe { pm_sab_ext_init(small.as_mut_ptr(), small.len(), 1) }, -2);
         assert_eq!(unsafe { pm_sab_ext_validate(small.as_ptr(), small.len()) }, -2);
     }
+
+    #[test]
+    fn prop_zk_transport_exports_adversarial_c_abi_bounds() {
+        assert_eq!(unsafe { pm_sab_ext_init(core::ptr::null_mut(), 0, 0) }, -1);
+        assert_eq!(unsafe { pm_sab_ext_init(core::ptr::null_mut(), usize::MAX, u32::MAX) }, -1);
+        assert_eq!(unsafe { pm_sab_ext_validate(core::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { pm_sab_ext_validate(core::ptr::null(), usize::MAX) }, -1);
+        assert_eq!(unsafe { pm_zk_verify_sumcheck_wire(core::ptr::null(), 0, 0) }, -1);
+        assert_eq!(unsafe { pm_zk_verify_sumcheck_wire(core::ptr::null(), usize::MAX, u32::MAX) }, -1);
+        let dummy = [0u8; 32];
+        assert_eq!(unsafe { pm_zk_verify_sumcheck_wire(dummy.as_ptr(), 32, u32::MAX) }, -2);
+        assert_eq!(unsafe { pm_zk_verify_sumcheck_wire(dummy.as_ptr(), 0, 0) }, -2);
+        assert_eq!(pm_zk_bisection16_max_rounds(0), 0);
+        let _ = pm_zk_bisection16_max_rounds(u64::MAX);
+        assert_eq!(pm_num_rns4_reconstruct_i64(u32::MAX, u32::MAX, u32::MAX, u32::MAX), i64::MIN);
+        assert_eq!(pm_num_rns4_select_tier(u64::MAX, u64::MAX, u64::MAX), 3);
+        let _ = pm_jit_select_tile_k(0, 0, 0, u32::MAX, u8::MAX, u32::MAX);
+        let _ = pm_dag_quorum_threshold(0);
+        let _ = pm_dag_quorum_threshold(u32::MAX);
+        let _ = pm_net_olia_select_path(0, 0, u32::MAX, u32::MAX);
+        assert_eq!(pm_opfs_lrc_repair_reads(u32::MAX), 0);
+        assert_eq!(pm_opfs_lrc_repair_reads(0), LRC_LOCALITY as u32);
+    }
 }

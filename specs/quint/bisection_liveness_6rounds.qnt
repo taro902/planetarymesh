@@ -90,4 +90,10 @@ module bisection_liveness_6rounds {
 
   val inv_finalized_has_verdict =
     (phase == "FINALIZED") implies (verdict == "PROVER_SLASHED" or verdict == "CHALLENGER_SLASHED")
+
+  val invAll =
+    inv_bounds
+      and inv_round_cap
+      and inv_single_op_at_round_6
+      and inv_finalized_has_verdict
 }

@@ -128,13 +128,7 @@ if command -v quint >/dev/null 2>&1; then
     while IFS= read -r qnt_file; do
         rel="$(realpath --relative-to="$REPO_ROOT" "$qnt_file")"
         quint typecheck "$rel"
-        if grep -q "val invAll" "$rel"; then
-            quint run --max-samples=200 --max-steps=40 --invariant=invAll "$rel"
-        elif grep -q "val allInvariants" "$rel"; then
-            quint run --max-samples=200 --max-steps=40 --invariant=allInvariants "$rel"
-        else
-            quint run --max-samples=200 --max-steps=40 "$rel"
-        fi
+        quint run --max-samples=200 --max-steps=40 --invariant=invAll "$rel"
         QNT_COUNT=$((QNT_COUNT + 1))
     done < <(find "$REPO_ROOT/specs/quint" -type f -name '*.qnt' | sort)
     test "$QNT_COUNT" -eq 12

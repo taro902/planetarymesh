@@ -390,4 +390,68 @@ mod tests {
         );
         Ok(())
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_dpf_full_domain_boundaries_0_n_minus_1_and_random_targets() -> Result<(), LoraPirError> {
+        let num_shards = PIR_MAX_SHARDS as u16;
+        let bank = build_shard_bank(PIR_MAX_SHARDS)?;
+        let mut rng = 0xD9F0_0064_1234_5678u64;
+        let mut targets = alloc::vec![0u16, 1, num_shards - 2, num_shards - 1];
+        for _ in 0..8 {
+            targets.push((splitmix64(&mut rng) % u64::from(num_shards)) as u16);
+        }
+        for target in targets {
+            let s0 = [splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32];
+            let s1 = [splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32];
+            let pair = generate_dpf_pir_query(target, num_shards, s0, s1)?;
+            for x in 0..num_shards {
+                let w0 = eval_dpf_point_share(&pair.key0, x)?;
+                let w1 = eval_dpf_point_share(&pair.key1, x)?;
+                assert!(w0 < P61 && w1 < P61);
+                let recon = fp61_add(w0, w1);
+                assert_eq!(recon, if x == target { 1 } else { 0 });
+            }
+            let r0 = eval_opfs_pir_shard_bank(&pair.key0, &bank)?;
+            let r1 = eval_opfs_pir_shard_bank(&pair.key1, &bank)?;
+            assert_eq!(combine_pir_responses(&r0, &r1)?, bank[usize::from(target)]);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prop_dpf_single_shard_and_corrupt_response_rejection() -> Result<(), LoraPirError> {
+        let bank = build_shard_bank(1)?;
+        let pair = generate_dpf_pir_query(0, 1, [11; 4], [22; 4])?;
+        let r0 = eval_opfs_pir_shard_bank(&pair.key0, &bank)?;
+        let r1 = eval_opfs_pir_shard_bank(&pair.key1, &bank)?;
+        assert_eq!(combine_pir_responses(&r0, &r1)?, bank[0]);
+
+        let mut bad_party = r1;
+        bad_party.party = 0;
+        assert_eq!(combine_pir_responses(&r0, &bad_party), Err(LoraPirError::InvalidPartyId));
+
+        let mut bad_noncan = r1;
+        bad_noncan.vector_acc[0] = P61;
+        assert_eq!(
+            combine_pir_responses(&r0, &bad_noncan),
+            Err(LoraPirError::NonCanonicalFieldElement)
+        );
+
+        let mut bad_id = r1;
+        bad_id.shard_id_acc = fp61_add(bad_id.shard_id_acc, 1);
+        assert_eq!(combine_pir_responses(&r0, &bad_id), Err(LoraPirError::VerificationFailed));
+
+        let mut bad_dig = r1;
+        bad_dig.digest_acc[0] = fp61_add(bad_dig.digest_acc[0], 1);
+        assert_eq!(combine_pir_responses(&r0, &bad_dig), Err(LoraPirError::VerificationFailed));
+        Ok(())
+    }
 }

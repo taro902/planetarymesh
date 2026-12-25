@@ -108,7 +108,7 @@ export class WebGpuCockpitRenderer {
   private readonly ob = new OverlayBatchBuilder();
   private readonly pM = new Float32Array(16); private readonly vM = new Float32Array(16); private readonly vp = new Float32Array(16); private readonly iv = new Float32Array(16); private readonly uD = new Float32Array(48);
   private readonly wf: number[][] = []; private readonly sp: number[][] = []; private readonly pn: R4[] = [];
-  private bM = new Uint8Array(0); private cC = new Uint8Array(0); private cZ = new Float32Array(0); private cH = new Uint8Array(0);
+  private bM = new Uint8Array(0); private cC = new Uint8Array(0); private cZ = new Float32Array(0); private cH = new Uint16Array(0);
   private dP: CanvasPattern | null = null; private dK = ""; private cw = 640; private ch = 420; private dp = 1; private lr = ""; private dd = false; private tk = 0; private md: RendererBackendStatus;
 
   public constructor(private readonly hl = false, private readonly sB = "/shaders") {
@@ -199,7 +199,7 @@ export class WebGpuCockpitRenderer {
     const cel = (cm: number): void => {
       const dk = pal[12] + pal[2];
       if ((this.dK !== dk || !this.dP) && ((this.dK = dk), typeof document !== "undefined")) { const e = document.createElement("canvas"); e.width = e.height = 20; const ec = e.getContext("2d"); if (ec) { ec.fillStyle = pal[12]; ec.fillRect(0, 0, 20, 20); ec.fillStyle = pal[2]; ec.fillRect(9, 9, 2, 2); this.dP = k.createPattern(e, "repeat"); } }
-      k.fillStyle = this.dP ?? pal[12]; k.fillRect(0, 0, w, h); this.d3(k, sc, w, h, pal, inp, cm);
+      k.fillStyle = this.dP ?? pal[12]; k.fillRect(0, 0, w, h); this.d3(k, sc, w, h, pal, inp, cm, ex);
     };
     if (m === "split") {
       k.save(); k.beginPath(); k.rect(0, 0, mid, h); k.clip(); cel(mid); k.restore();
@@ -292,7 +292,6 @@ export class WebGpuCockpitRenderer {
       const yF = -0.58; P(b, 0, yF - 0.04, 0.06, A); sd0(A[1] + 10, 1.3 * A[3] * b.sc, 0.42 * A[3] * b.sc);
       const oks = [...Object.values(p13), ...Object.values(x17)].map((v) => v.valid);
       pq(s, b, [-1.26, yF, -0.78], [1.26, yF, -0.78], [1.26, yF, 0.9], [-1.26, yF, 0.9], 11, 1, 15, 1, -1.6, 2);
-      for (let i = 0; i < 4; i++) { P(b, -1.16, yF + 0.02, -0.52 + i * 0.25, A); s.t.push([A[0], A[1], 0.4, "0x" + (i * 1024).toString(16).toUpperCase().padStart(3, "0"), 1, "right", 0]); }
       let pkX = 0, pkY = 0, pkI = 0;
       for (let i = 0; i < 32; i++) {
         const ok = i < 5 ? f0.validBase : i < 9 ? f0.validCl5 : i < 13 ? f0.validCl9 : (oks[i - 13] ?? false), fi = (i === 3 || i === 24) && fl;
@@ -310,6 +309,7 @@ export class WebGpuCockpitRenderer {
         P(b, ox, yF + 0.28, oz, A); s.t.push([A[0], A[1], 0.9, ["READ", "READY", "WRITE"][q] + " P" + pi, 0, "center", 1]);
         if (q < 2) crv(s, b, (u) => [ox + 0.12 + 0.24 * u, yF + 0.18 + sn(u * PI) * 0.22, oz], 8, 8, 2.1, () => 0.92, 0.8);
       });
+      for (let i = 0; i < 4; i++) { P(b, -1.34, yF + 0.18, -0.54 + i * 0.27, A); s.t.push([A[0], A[1], 0.4, "0x" + "048C"[i] + "00", 0, "right", 1]); }
       sh(pkX, pkY, "CL" + pkI + " WRITE BEAM", "5.1 MiB ZERO-COPY");
     } else {
       const y0 = -0.62, yC = y0 + 0.88, fk = inp.faultKind || "", fc = fk === "lora" ? 1 : fk === "sybil" ? 2 : fk === "mtu" ? 4 : 0, xP = -1.2 + (30 / 47) * 2.4, zP = 0.78 - fc * 0.22;
@@ -323,7 +323,7 @@ export class WebGpuCockpitRenderer {
           const x0 = -1.2 + (k / (n - 1)) * 2.4, x1 = -1.2 + ((k + 1) / (n - 1)) * 2.4, h0 = y0 + cl(vs[k] + sk(k), 0.08, 1.1) * 1.04, h1 = y0 + cl(vs[k + 1] + sk(k + 1), 0.08, 1.1) * 1.04;
           pq(s, b, [x0, y0, z], [x1, y0, z], [x1, h1, z], [x0, h0, z], mx(h0, h1) >= yC - 0.02 ? 10 : col, mx(0.45, 0.88 - r * 0.06), 15, 0, z - 0.01, 0); ln(s, D, C, 15, r === fc || !r ? 2.1 : 1.35, 1, z + 0.01);
         }
-        P(b, -1.24, y0 + 0.14, z, A); s.t.push([A[0], A[1], z + 0.05, CL[r], 0, "right", 1]);
+        P(b, -1.24, y0 + 0.58, z, A); s.t.push([A[0], A[1], z + 0.05, CL[r], 0, "right", 1]);
       }
       if (fl) { rg(s, b, 0.16 + (1 - fp) * 0.6, yC + 0.02, 0, 0, 28, 10, 2.2, mx(0.4, fp), 0, xP, zP, 1); l3(s, b, [xP, y0, zP], [xP, yC + 0.28, zP], 10, 2.6, 1, zP + 0.3); s.p.push([B[0], B[1], zP + 0.35, 6.2 + sn(t * 14) * 1.4, 10, 1, 1]); sh(B[0], B[1], fk === "sybil" ? "ZK-RLN SLASH" : fk === "mtu" ? "FEC BURST REC" : fk === "thermal" ? "THERMAL CAP" : "L2 CLIP + RLN", "CONTAINED Q8.24"); }
       else { P(b, xP, y0 + this.wf[0][30] * 1.04, 0.78, A); sh(A[0], A[1], "CH0 GPU PASS", "WITHIN 300 us CAP"); }
@@ -336,7 +336,7 @@ export class WebGpuCockpitRenderer {
     for (const [f, sh] of [["4576", 1], ["0154", 0.88], ["1375", 0.76], ["3267", 0.82], ["2046", 0.72]] as const) { const a = v[+f[0]], e = v[+f[1]], c = v[+f[2]], d = v[+f[3]]; s.q.push([a[0], a[1], e[0], e[1], c[0], c[1], d[0], d[1], (a[2] + e[2] + c[2] + d[2]) * 0.25, co, sh, 15, 1, lw]); }
   }
 
-  private d3(k: CanvasRenderingContext2D, s: Sc, vw: number, vh: number, pal: string[], inp: RendererRenderInput, mid: number): void {
+  private d3(k: CanvasRenderingContext2D, s: Sc, vw: number, vh: number, pal: string[], inp: RendererRenderInput, mid: number, ex: R4[]): void {
     const cx0 = s.gR > 0 ? s.gX : vw * 0.5;
     if (s.rx > 0) k.save(), (k.globalAlpha = pal[12] === "#E2DCCD" ? 0.16 : 0.34), (k.fillStyle = pal[4]), k.beginPath(), k.ellipse(cx0, s.sy, s.rx, s.ry, 0, 0, T), k.fill(), k.restore();
     if (s.gR > 0) {
@@ -352,13 +352,14 @@ export class WebGpuCockpitRenderer {
     bk !== -1 && k.stroke(), s.p.sort((a, b) => a[2] - b[2]);
     for (const p of s.p) { const r = mx(1.8, p[3]); k.globalAlpha = p[5], ar(k, p[0], p[1], r, pal[p[4]], true), (p[6] || r >= 2.6) && ar(k, p[0], p[1], r, pal[15], false, 1.5); }
     k.globalAlpha = 1, (k.font = "800 9.5px" + MF), (k.textBaseline = "middle");
-    for (const l of s.t) { if (mid > 0 && l[5] === "left" && l[0] > mid - 46) continue; const tw = k.measureText(l[3]).width + 10, bx = mx(6, l[5] === "right" ? l[0] - tw + 4 : l[5] === "center" ? l[0] - tw * 0.5 : l[0] - 4); l[6] && nv(k, bx, l[1] - (l[6] === 2 ? 9 : 7), tw, l[6] === 2 ? 18 : 14, pal[11], pal[15], pal[4], l[6] === 2 ? 2 : 1.2, l[6] === 2 ? 2 : 0), tx(k, l[3], l[5] === "right" ? bx + tw - 5 : l[5] === "center" ? bx + tw * 0.5 : bx + 5, l[1], pal[l[4]], l[5]); }
+    const pl: R4[] = [...ex];
+    for (const l of s.t) { if (mid > 0 && l[5] === "left" && l[0] > mid - 46) continue; const tw = k.measureText(l[3]).width + 10, q = l[6] === 2, th = q ? 18 : 14, px = mx(3, (44 - tw) * 0.5), r0 = l[5] === "right", c0 = l[5] === "center", bx = cl(l[0] - (r0 ? tw - 4 : c0 ? tw * 0.5 : 4), 6, vw - tw - 6); let by = -1; for (const d of [0, -17, 17, -34, 34]) { const y = l[1] + d - th * 0.5, rc: R4 = [bx - px, y - 1.5, bx + tw + px, y + th + 1.5]; if (y >= 6 && y + th <= vh - 6 && !pl.some((r) => rc[0] < r[2] && rc[2] > r[0] && rc[1] < r[3] && rc[3] > r[1])) { by = y; pl.push(rc); break; } } if (by < 0) continue; l[6] && nv(k, bx, by, tw, th, pal[11], pal[15], pal[4], q ? 2 : 1.2, q ? 2 : 0), tx(k, l[3], bx + (r0 ? tw - 5 : c0 ? tw * 0.5 : 5), by + th * 0.5, pal[l[4]], l[5]); }
     vw >= 520 && s.rl.forEach(([rx, ry, t0, t1, c0], i) => { if (mid > 0 && i) return; const bx = i ? vw - 130 : 16, by = vh * 0.44 + i * 26; ln2(k, rx, ry, i ? bx : bx + 114, by, pal[15], 1.6), nv(k, bx, by - 15, 114, 30, pal[11], pal[15], pal[4]), tx(k, t0, bx + 7, by - 5, pal[c0], "left", 100), tx(k, t1, bx + 7, by + 7, pal[0], "left", 100); });
   }
 
   private dA(k: CanvasRenderingContext2D, s: Sc, vw: number, vh: number, pal: string[], inp: RendererRenderInput): void {
     const cw = vw < 460 ? 6.2 : 6.8, ch = vw < 460 ? 10.6 : 11.4, cols = mx(18, flr((vw - 12) / cw)), rows = mx(12, flr((vh - 12) / ch)), tot = cols * rows, ox = 6, oy = 6;
-    this.bM.length < tot && ((this.bM = new Uint8Array(tot)), (this.cC = new Uint8Array(tot)), (this.cZ = new Float32Array(tot)), (this.cH = new Uint8Array(tot)));
+    this.bM.length < tot && ((this.bM = new Uint8Array(tot)), (this.cC = new Uint8Array(tot)), (this.cZ = new Float32Array(tot)), (this.cH = new Uint16Array(tot)));
     this.bM.fill(0, 0, tot), this.cC.fill(2, 0, tot), this.cZ.fill(-99, 0, tot), this.cH.fill(0, 0, tot);
     const sb = (px: number, py: number, z: number, col: number): void => { const sx = flr(((px - ox) / cw) * 2), sy = flr(((py - oy) / ch) * 4); if (sx < 0 || sy < 0 || sx >= cols * 2 || sy >= rows * 4) return; const i = (sy >> 2) * cols + (sx >> 1); this.bM[i] |= BR[((sy & 3) << 1) | (sx & 1)], z >= this.cZ[i] && ((this.cZ[i] = z), (this.cC[i] = col)); };
     if (s.gR > 0) for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) { const dx = (ox + (gx + 0.5) * cw - s.gX) / s.gR, dy = (oy + (gy + 0.5) * ch - s.gY) / s.gR, d2 = dx * dx + dy * dy; if (d2 <= 1) { const dz = M.sqrt(1 - d2), nd = mx(0.2, -dx * 0.45 - dy * 0.45 + dz * 0.72), lm = d2 > 0.84, i = gy * cols + gx; this.cZ[i] = dz * 0.4 - 0.5, (this.cC[i] = lm ? (s.gM === 2 ? 8 : 6) : nd > 0.72 ? 9 : 7), (this.cH[i] = RM.charCodeAt(cl(flr(nd * (lm ? 5.6 : 4.2)), 1, 5))); } }

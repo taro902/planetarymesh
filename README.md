@@ -26,7 +26,7 @@
 >
 > | Verification Tier | Current Status | Scope |
 > | :--- | :--- | :--- |
-> | **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `316/316` Rust tests, `46/46` Chaos FMEA, `46/46` WGSL shaders, `31/31` Zig crypto tests |
+> | **Machine-Checked** | Verified locally | `132/132` proof files (Coq, Lean 4, ProVerif, TLA+, Quint, Verus+Z3, Kani+CBMC), `381/381` Rust tests, `46/46` Chaos FMEA, `46/46` WGSL shaders, `34/34` Zig crypto tests |
 > | **Structural Audit** | Verified statically | [`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec), LLVM CT taint check, Aeneas `7`-crate / `28`-file manifest, `19/19` docs hygiene |
 > | **Hardware-Pending** | Needs contributors | Bare-metal Dudect `1M`, physical 4-browser WebGPU silicon, live EasyCrypt solver, `2+` multi-ASN VPS soak |
 >
@@ -34,20 +34,18 @@
 
 ## Why This Stack Exists
 
-Running large language model inference across untrusted browser tabs breaks most distributed serving stacks at the boundary between memory isolation, cryptography, and GPU dispatch. Floating-point nondeterminism destroys consensus verification; cloud relays leak metadata and prompt graphs; heavy JS frameworks bloat cold-start payloads past mobile budgets.
+Distributed LLM inference across untrusted browser tabs fails at three boundaries: floating-point nondeterminism breaks consensus verification, cloud relays expose metadata and prompt graphs, and large JS bundles exceed cold-start budgets.
 
-PlanetaryMesh removes every third-party runtime dependency from the Rust core and compiles the entire protocol plane into a deterministic, `#![no_std]` + `alloc` WebAssembly module backed by a frozen `5,115,904`-byte `SharedArrayBuffer`:
+PlanetaryMesh removes every third-party runtime dependency from the Rust core and compiles the protocol plane into a deterministic, `#![no_std]` + `alloc` WebAssembly module backed by a frozen `5,115,904`-byte `SharedArrayBuffer`:
 
 - **Zero external Rust dependencies**: `32` acyclic workspace crates checked via [`verify_workspace_dag.py`](scripts/verify_workspace_dag.py), `15` marked `#![forbid(unsafe_code)]`, and enforced by [`verify_source_hygiene.py`](scripts/verify_source_hygiene.py).
-- **Post-quantum transport in Zig**: NIST PQC primitives (FIPS 203 ML-KEM, FIPS 204 ML-DSA, FIPS 205 SLH-DSA) plus 3-hop Sphinx onion framing in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml) and Zig primitives in [`crypto-zig/`](crypto-zig/), passing `31/31` crypto unit tests.
+- **Post-quantum transport in Zig**: Single canonical FIPS 203 ML-KEM-768, FIPS 204 ML-DSA-65, and FIPS 205 SLH-DSA-128s with volatile `defer` secret zeroization in [`crypto-zig/`](crypto-zig/), plus 3-hop Sphinx onion framing in [`pm-pq-onion`](crates/pm-pq-onion/Cargo.toml), passing `34/34` Zig crypto tests.
 - **MLIR fusion and WebGPU proving**: `pm-gir` under [`compiler/pm-gir-mlir/`](compiler/pm-gir-mlir/) targets 5-to-1 operator fusion, paired with `46` Naga-validated WGSL compute shaders and deterministic `FP61` arithmetic.
-- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package, keeping the optional cockpit at `46,302` B Brotli-11 (`0` B headless).
+- **Strict payload isolation**: The headless runtime (`pm_wasm_entry.wasm` + `@planetarymesh/browser-shim`) carries `0` imports from the UI package; the optional cockpit is `46,494` B Brotli-11 (`0` B headless).
 
 <a id="visual-architecture"></a>
 
 ## Visual Architecture
-
-Four original cel-shaded studio animations illustrate the orbital topology, latent geometry, recursive proof folding, and zero-copy shared memory bus.
 
 <table>
   <tr>
@@ -105,16 +103,16 @@ Four original cel-shaded studio animations illustrate the orbital topology, late
 
 ### Live Measured Brotli-11 and Runtime Budgets
 
-All payload sizes below are live-measured against current `HEAD` artifacts (`brotli -q 11`).
+Payload sizes measured with `brotli -q 11` against current `HEAD` artifacts.
 
 | Artifact | Raw Bytes | Brotli-11 | Ceiling | Share | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `pm_wasm_entry.wasm` (`wasm-release`) | `94,394` B | `30,247` B | `352,256` B | `8.59%` | Stripped, `67` fn exports + `env.memory` |
-| `pm_wasm_entry.wasm` (`release`) | `124,196` B | `35,640` B | `352,256` B | `10.12%` | Pure Rust, `67` fn exports |
-| `@planetarymesh/browser-shim` | `71,908` B | `12,786` B | `18,432` B | `69.37%` | `21` `.js` files, `0` `ui-cockpit` imports |
-| **Core Combined** (`wasm-release`) | `166,302` B | **`43,033` B** | `370,688` B | **`11.61%`** | Headless runtime floor |
-| **Core Combined** (`release`) | `196,104` B | **`48,426` B** | `370,688` B | **`13.06%`** | Pure Rust headless floor |
-| `@planetarymesh/ui-cockpit` | `170,129` B | `46,302` B | `49,152` B | `94.20%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
+| `pm_wasm_entry.wasm` (`wasm-release`) | `94,481` B | `30,240` B | `352,256` B | `8.58%` | Stripped pure-Rust, `67` fn exports + `env.memory` |
+| `planetarymesh_runtime.wasm` (`ThinLTO Zig`) | `130,595` B | `38,529` B | `352,256` B | `10.94%` | Zig `0.15.2`-linked ThinLTO, `67` fn exports |
+| `@planetarymesh/browser-shim` | `71,908` B | `12,787` B | `18,432` B | `69.37%` | `21` `.js` files, `0` `ui-cockpit` imports |
+| **Core Combined** (`wasm-release`) | `166,389` B | **`43,027` B** | `370,688` B | **`11.61%`** | Headless runtime floor |
+| **Core Combined** (`ThinLTO Zig`) | `202,503` B | **`51,316` B** | `370,688` B | **`13.84%`** | Zig-linked headless floor |
+| `@planetarymesh/ui-cockpit` | `170,601` B | **`46,494` B** | `49,152` B | `94.59%` | `17` `.js` + `1` `.css` + `7` `.wgsl` (`0` B headless) |
 | `SharedArrayBuffer` arena | `5,115,904` B | — | `5,115,904` B | `100.00%` | `1,249` pages x `4,096` B, `CL0..CL31` aligned |
 
 <p align="center">
@@ -143,7 +141,7 @@ bash scripts/serve_coop_coep_dev.sh
 Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArrayBuffer` and WebGPU (or software fallback).
 
 - **Cross-Origin Isolation**: [`serve_coop_coep_dev.sh`](scripts/serve_coop_coep_dev.sh) emits `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy: require-corp`, and `Cross-Origin-Resource-Policy: same-origin` headers required by `SharedArrayBuffer`.
-- **Pure-Rust vs. Zig-linked WASM**: Without Zig on `PATH`, the pure-Rust `release` build outputs `124,196` B raw (`35,640` B Brotli-11). The stripped `wasm-release` bundle built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) outputs `94,394` B raw (`30,247` B Brotli-11).
+- **Pure-Rust vs. Zig-linked WASM**: Without Zig on `PATH`, the stripped pure-Rust `wasm-release` build outputs `94,481` B raw (`30,240` B Brotli-11). The Zig `0.15.2`-linked ThinLTO bundle `planetarymesh_runtime.wasm` built via [`build_thinlto_wasm_bundle.sh`](scripts/build_thinlto_wasm_bundle.sh) outputs `130,595` B raw (`38,529` B Brotli-11).
 
 ### 30-Second Interactive Checklist
 
@@ -152,14 +150,16 @@ Open `http://127.0.0.1:4173` in a Chromium or Firefox tab supporting `SharedArra
 3. Press `[V]` to run the live WASM invariant check (`pm_abi_version=1`, `5,115,904` B SAB, `67` exports, FNV-1a torn-frame count `0`, Ajtai `|c| <= 1664`, and spec paths).
 4. Press `[F]` to inject a fault, confirm Q8.24 containment and forensic `FNV64=` export, and verify in the Network tab that headless `@planetarymesh/browser-shim` imports `0` UI modules.
 
-<p align="center">
-  <img src="assets/media/cockpit_live_demo.gif" alt="Live local PlanetaryMesh soft-ink neo-brutalist cockpit running at 127.0.0.1:4173" width="100%"><br />
-  <em>Live soft-ink neo-brutalist cockpit at <code>http://127.0.0.1:4173</code>: Neo Paper lenses, <code>SPLIT</code> mode, Neo Dark switch, fault containment, and <code>[V]</code> live WASM verification.</em>
-</p>
+### Live Cockpit (`http://127.0.0.1:4173`)
 
 <p align="center">
-  <img src="assets/media/live_terminal_audit.gif" alt="Live terminal execution of PlanetaryMesh static and build audit scripts" width="100%"><br />
-  <em>Local terminal execution of DAG, hygiene, docs, differential oracle, and audit checks.</em>
+  <img src="assets/media/cockpit_live_demo.gif" alt="PlanetaryMesh cockpit running at 127.0.0.1:4173" width="100%">
+</p>
+
+### Local Audit Execution
+
+<p align="center">
+  <img src="assets/media/live_terminal_audit.gif" alt="Terminal execution of PlanetaryMesh static and build audit scripts" width="100%">
 </p>
 
 ### Full Local Audit Commands
@@ -203,12 +203,12 @@ bash scripts/run_full_audit.sh
 | **Quint** | `12 / 12` | State-machine invariants (`MoE`, `VRAM`, `LRC`) |
 | **Verus + Z3** | `21 / 21` | `441` verified items across core Rust modules |
 | **Kani + CBMC** | `23 / 23` | `17` crates, `98` harnesses, `0` `assume` |
-| **Clippy & Rust Tests** | `316 / 316` | Workspace unit and integration tests |
+| **Clippy & Rust Tests** | `381 / 381` | Workspace unit, integration & deterministic adversarial property tests (`6` bug fixes) |
 | **Chaos FMEA** | `46 / 46` | Deterministic fault-injection scenarios (`F01..F46`) |
 | **WGSL Shaders** | `46 / 46` | Naga validation with zero errors |
-| **Zig Crypto Tests** | `31 / 31` | FIPS 203/204/205, fields, and primitives |
+| **Zig Crypto Tests** | `34 / 34` | Canonical FIPS 203/204/205, fields, primitives & volatile `defer` zeroization |
 | **Playwright Matrix** | `4 / 4` | Chromium, Firefox, WebKit & Mobile TBDR gates |
-| **LLVM CT Taint** | Verified | Secret-independent control flow static audit |
+| **LLVM CT Taint** | Verified | `26` Zig files (`0` violations, `39` public-only allowlist hits) & `4` LLVM IR files |
 | **Aeneas Manifest** | Verified | `7` crates / `28` refinement-tracked files |
 | **Differential Oracle** | Verified | Cross-implementation Rust vs Zig checks |
 | **Hygiene / DAG / Docs** | `19 / 19` | Acyclic DAG, source policy, and docs style |
@@ -216,14 +216,14 @@ bash scripts/run_full_audit.sh
 | **Physical Hardware** | Pending | Dudect `1M`, 4-browser GPU silicon, 2-ASN WAN |
 
 > [!NOTE]
-> **Public-CRT `@mod` Disclosure (Constant-Time Hygiene)**
+> **Public-CRT `@mod` & Constant-Time Hygiene Disclosure**
 >
-> Two Zig field helpers use `@mod` strictly on **publicly known compile-time CRT moduli / shift indices** (never on secret key material or witness values):
+> [`verify_llvm_ct_secret_taint.py`](scripts/verify_llvm_ct_secret_taint.py) scans all `26` `crypto-zig/src/**/*.zig` files—including binary `/` and `%` operators—with `0` violations and `39` audited public-only allowlist hits. Two field helpers use `@mod` strictly on **publicly known compile-time CRT moduli / shift indices** (never on secret key material or witness values):
 >
 > - [`dyadic_phi_rotate61.zig`](crypto-zig/src/fields/dyadic_phi_rotate61.zig#L29) (line `29`)
 > - [`garner_mrc_signed.zig`](crypto-zig/src/fields/garner_mrc_signed.zig#L65) (line `65`)
 >
-> Confirm this property locally with [`verify_llvm_ct_secret_taint.py`](scripts/verify_llvm_ct_secret_taint.py) and [`check_constant_time_dudect_llvm.sh`](scripts/check_constant_time_dudect_llvm.sh).
+> ML-KEM-768, ML-DSA-65, and SLH-DSA-128s use freestanding volatile `defer` secret zeroization. Confirm locally with [`verify_llvm_ct_secret_taint.py`](scripts/verify_llvm_ct_secret_taint.py) and [`check_constant_time_dudect_llvm.sh`](scripts/check_constant_time_dudect_llvm.sh).
 
 ### Clickable Proof Highlights
 

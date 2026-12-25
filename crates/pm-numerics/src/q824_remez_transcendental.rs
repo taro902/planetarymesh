@@ -387,4 +387,102 @@ mod tests {
         assert!((sum - 1.0).abs() < 1e-5);
         assert!(probs[2] > probs[1] && probs[1] > probs[0] && probs[0] > probs[3]);
     }
+
+    #[test]
+    fn prop_q824_mul_div_saturation_extremes() {
+        assert_eq!(mul_q824(i32::MAX, i32::MAX), i32::MAX);
+        assert_eq!(mul_q824(i32::MIN, i32::MIN), i32::MAX);
+        assert_eq!(mul_q824(i32::MIN, i32::MAX), i32::MIN);
+        assert_eq!(mul_q824(Q824_ONE, 123_456), 123_456);
+        assert_eq!(mul_q824(-Q824_ONE, 123_456), -123_456);
+        assert_eq!(div_q824(1, 0), i32::MAX);
+        assert_eq!(div_q824(0, 0), i32::MAX);
+        assert_eq!(div_q824(-1, 0), i32::MIN);
+        assert_eq!(div_q824(i32::MIN, 1), i32::MIN);
+        assert_eq!(div_q824(i32::MIN, -1), i32::MAX);
+        assert_eq!(div_q824(Q824_ONE, Q824_ONE), Q824_ONE);
+        assert_eq!(div_q824(3 * Q824_ONE, 2 * Q824_ONE), 3 * Q824_HALF);
+    }
+
+    #[test]
+    fn prop_q824_transcendentals_monotonic_and_special_values() {
+        let mut prev_ef = exp2_frac_q824(-Q824_ONE);
+        let mut i = 0i32;
+        while i <= Q824_ONE {
+            let cur = exp2_frac_q824(i);
+            assert!(cur >= prev_ef);
+            prev_ef = cur;
+            i += Q824_ONE / 256;
+        }
+
+        let mut prev_exp = exp_f32_det(-20.0);
+        let mut prev_sig = sigmoid_f32_det(-20.0);
+        let mut prev_tanh = tanh_f32_det(-20.0);
+        for step in -200..=200 {
+            let x = (step as f32) * 0.1;
+            let e = exp_f32_det(x);
+            let s = sigmoid_f32_det(x);
+            let t = tanh_f32_det(x);
+            assert!(e >= prev_exp);
+            assert!(s >= prev_sig && (0.0..=1.0).contains(&s));
+            assert!(t >= prev_tanh && (-1.0..=1.0).contains(&t));
+            prev_exp = e;
+            prev_sig = s;
+            prev_tanh = t;
+        }
+
+        let mut prev_log = log2_f32_det(0.0625);
+        for step in 1..=256 {
+            let x = (step as f32) * 0.0625;
+            let l = log2_f32_det(x);
+            assert!(l >= prev_log);
+            prev_log = l;
+        }
+
+        assert_eq!(exp_f32_det(f32::NAN).to_bits(), CANONICAL_NAN_BITS);
+        assert_eq!(exp_f32_det(f32::INFINITY).to_bits(), POS_INF_BITS);
+        assert_eq!(exp_f32_det(f32::NEG_INFINITY).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(exp_f32_det(f32::from_bits(0x0000_0001)), 1.0);
+        assert_eq!(log2_f32_det(-1.0).to_bits(), CANONICAL_NAN_BITS);
+        assert_eq!(log2_f32_det(0.0).to_bits(), NEG_INF_BITS);
+        assert_eq!(log2_f32_det(f32::from_bits(0x0000_0001)).to_bits(), NEG_INF_BITS);
+        assert_eq!(ln_f32_det(f32::INFINITY).to_bits(), POS_INF_BITS);
+        assert_eq!(tanh_q824(i32::MIN), -Q824_ONE);
+        assert_eq!(tanh_q824(i32::MAX), Q824_ONE);
+        assert_eq!(sigmoid_q824(i32::MIN), 0);
+        assert_eq!(sigmoid_q824(i32::MAX), Q824_ONE);
+        assert_eq!(gelu_q824(i32::MIN), 0);
+        assert_eq!(gelu_q824(i32::MAX), i32::MAX);
+        assert_eq!(gelu_f32_det(f32::NEG_INFINITY), 0.0);
+        assert_eq!(gelu_f32_det(f32::INFINITY).to_bits(), POS_INF_BITS);
+        assert_eq!(silu_f32_det(f32::NEG_INFINITY).to_bits(), CANONICAL_ZERO_BITS);
+        assert_eq!(silu_f32_det(f32::INFINITY).to_bits(), POS_INF_BITS);
+        assert_eq!(silu_f32_det(f32::NAN).to_bits(), CANONICAL_NAN_BITS);
+    }
+
+    #[test]
+    fn prop_softmax_det_adversarial_inputs_and_shift_invariance() {
+        let mut out1 = [0.0f32; 1];
+        assert!(!softmax_det(&[], &mut []));
+        assert!(!softmax_det(&[1.0, 2.0], &mut out1));
+        assert!(!softmax_det(&[f32::NAN], &mut out1));
+        assert!(!softmax_det(&[f32::INFINITY], &mut out1));
+        assert!(!softmax_det(&[f32::NEG_INFINITY], &mut out1));
+        assert!(softmax_det(&[f32::MAX], &mut out1));
+        assert_eq!(out1[0], 1.0);
+
+        let mut extreme = [0.0f32; 2];
+        assert!(softmax_det(&[3.0e38, -3.0e38], &mut extreme));
+        assert_eq!(extreme, [1.0, 0.0]);
+
+        let base = [-1.5f32, 0.25, 2.0, -0.75, 1.25];
+        let shifted = [8.5f32, 10.25, 12.0, 9.25, 11.25];
+        let mut p0 = [0.0f32; 5];
+        let mut p1 = [0.0f32; 5];
+        assert!(softmax_det(&base, &mut p0));
+        assert!(softmax_det(&shifted, &mut p1));
+        for i in 0..5 {
+            assert!((p0[i] - p1[i]).abs() < 1e-5);
+        }
+    }
 }

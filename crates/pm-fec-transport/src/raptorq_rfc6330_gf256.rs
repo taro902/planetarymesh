@@ -246,4 +246,75 @@ mod tests {
             assert_eq!(gf256_div(x, x), 1);
         }
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_gf256_0x11d_full_field_axioms() {
+        assert_eq!(gf256_mul(0x80, 0x02), 0x1D);
+        assert_eq!(gf256_inv(0), 0);
+        assert_eq!(gf256_div(42, 0), 0);
+        let mut rng = 0x6F25_611D_AABB_CCDDu64;
+        for _ in 0..512 {
+            let r = splitmix64(&mut rng);
+            let a = r as u8;
+            let b = (r >> 8) as u8;
+            let c = (r >> 16) as u8;
+            assert_eq!(gf256_mul(a, 0), 0);
+            assert_eq!(gf256_mul(a, 1), a);
+            assert_eq!(gf256_mul(a, b), gf256_mul(b, a));
+            assert_eq!(gf256_mul(gf256_mul(a, b), c), gf256_mul(a, gf256_mul(b, c)));
+            assert_eq!(gf256_mul(a, b ^ c), gf256_mul(a, b) ^ gf256_mul(a, c));
+            if b != 0 {
+                assert_eq!(gf256_mul(gf256_div(a, b), b), a);
+            }
+        }
+    }
+
+    #[test]
+    fn prop_raptorq_plan_mtu_1120_1121_and_boundaries() {
+        assert_eq!(raptorq_plan_object(0, 16), Err(RaptorQError::ZeroObjectLength));
+        assert_eq!(raptorq_plan_object(1_120, 0), Err(RaptorQError::InvalidSymbolsPerBlock(0)));
+        assert_eq!(raptorq_plan_object(1_120, 1_025), Err(RaptorQError::InvalidSymbolsPerBlock(1_025)));
+        let Ok(one_sym) = raptorq_plan_object(1_120, 16) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        assert_eq!(one_sym.symbol_bytes, 1_120);
+        assert_eq!(one_sym.source_block_count, 1);
+        assert_eq!(one_sym.last_block_symbols, 1);
+        let Ok(two_sym) = raptorq_plan_object(1_121, 16) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        assert_eq!(two_sym.last_block_symbols, 2);
+        assert!(raptorq_plan_object(RAPTORQ_MAX_OBJECT_K256_BYTES + 1, 256).is_err());
+    }
+
+    #[test]
+    fn prop_raptorq_lt_degree_and_slice_ops_fuzz() {
+        let mut coeffs = [0u8; 8];
+        for esi in 0..8u32 {
+            assert_eq!(raptorq_lt_degree_and_indices(8, esi, &mut coeffs), Ok(1));
+            assert_eq!(coeffs[esi as usize], 1);
+        }
+        assert!(raptorq_lt_degree_and_indices(8, u32::MAX, &mut coeffs).is_ok());
+        assert_eq!(
+            raptorq_lt_degree_and_indices(0, 0, &mut coeffs),
+            Err(RaptorQError::InvalidCoefficientBuffer)
+        );
+        let src = [3u8, 17, 129, 255, 0, 1, 200, 77];
+        let mut dst = [10u8, 20, 30, 40, 50, 60, 70, 80];
+        let orig = dst;
+        gf256_mul_acc_slice(&mut dst, &src, 0x53);
+        for i in 0..8 {
+            assert_eq!(dst[i], orig[i] ^ gf256_mul(src[i], 0x53));
+        }
+    }
 }

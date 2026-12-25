@@ -386,4 +386,114 @@ mod tests {
         assert!(r_max.iter().any(|&c| c != 0));
         assert!(r_prev.iter().any(|&c| c != 0));
     }
+
+    #[test]
+    fn prop_rlnc_worst_case_burst_and_random_erasure_recovery() {
+        let mut sources = Vec::with_capacity(RLNC_WINDOW);
+        for i in 0..RLNC_WINDOW {
+            let mut pay = vec![0u8; 64];
+            for b in 0..64 {
+                pay[b] = ((i * 37 + b * 11 + 5) & 0xFF) as u8;
+            }
+            sources.push(pay);
+        }
+
+        for &burst_len in &[4usize, 6, 8] {
+            let Some(mut dec) = SystematicBandedDecoder::new(64) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            for i in burst_len..RLNC_WINDOW {
+                let Some(pkt) = encode_systematic_packet(i, &sources[i]) else {
+                    assert!(core::hint::black_box(false));
+                    return;
+                };
+                assert!(dec.ingest_packet(pkt));
+            }
+            for r in 0..24 {
+                let Some(rp) = encode_banded_repair_packet(&sources, r) else {
+                    assert!(core::hint::black_box(false));
+                    return;
+                };
+                assert!(dec.ingest_packet(rp));
+            }
+            let Some(rec) = dec.try_decode() else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(rec, sources);
+        }
+
+        let mut rng = 0x214C_0032_5566_7788u64;
+        for trial in 0..8 {
+            let mut dropped = [false; RLNC_WINDOW];
+            let mut drops = 0usize;
+            while drops < 6 {
+                rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+                let idx = ((rng >> 33) as usize) % RLNC_WINDOW;
+                if !dropped[idx] {
+                    dropped[idx] = true;
+                    drops += 1;
+                }
+            }
+            let Some(mut dec) = SystematicBandedDecoder::new(64) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            for i in 0..RLNC_WINDOW {
+                if !dropped[i] {
+                    let Some(pkt) = encode_systematic_packet(i, &sources[i]) else {
+                        assert!(core::hint::black_box(false));
+                        return;
+                    };
+                    assert!(dec.ingest_packet(pkt));
+                }
+            }
+            for r in 0..24 {
+                let Some(rp) = encode_banded_repair_packet(&sources, trial * 32 + r) else {
+                    assert!(core::hint::black_box(false));
+                    return;
+                };
+                assert!(dec.ingest_packet(rp));
+            }
+            let Some(rec) = dec.try_decode() else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(rec, sources);
+        }
+    }
+
+    #[test]
+    fn prop_rlnc_relay_recoding_and_hm_mac_fuzz() {
+        use crate::rlnc_homomorphic_mac_verifier::{
+            HM_MAC_KEY_LEN, RLNC_CIPHERTEXT_BYTES, compute_hm_mac_128, verify_hm_mac_128,
+        };
+        use crate::rlnc_relay_recoder::{RecodePacketView, derive_recoding_weights, recode_rlnc_packets};
+
+        let key = [0x7Au8; HM_MAC_KEY_LEN];
+        let mut c0 = [0u8; RLNC_WINDOW];
+        let mut c1 = [0u8; RLNC_WINDOW];
+        c0[0] = 1;
+        c1[5] = 1;
+        let ct0 = [0x33u8; RLNC_CIPHERTEXT_BYTES];
+        let ct1 = [0xCCu8; RLNC_CIPHERTEXT_BYTES];
+        let t0 = compute_hm_mac_128(&key, 77, 3, &c0, &ct0);
+        let t1 = compute_hm_mac_128(&key, 77, 3, &c1, &ct1);
+        let views = [
+            RecodePacketView { coeffs: &c0, hm_mac: &t0, ciphertext: &ct0 },
+            RecodePacketView { coeffs: &c1, hm_mac: &t1, ciphertext: &ct1 },
+        ];
+        for seed in 0..16u64 {
+            let mut weights = [0u8; 2];
+            derive_recoding_weights(seed, 3, &mut weights);
+            let mut rc = [0u8; RLNC_WINDOW];
+            let mut rt = [0u8; RLNC_HMMAC_BYTES];
+            let mut rct = [0u8; RLNC_CIPHERTEXT_BYTES];
+            assert_eq!(recode_rlnc_packets(&views, &weights, &mut rc, &mut rt, &mut rct), Ok(()));
+            assert_eq!(verify_hm_mac_128(&key, 77, 3, &rc, &rt, &rct), Ok(()));
+            rt[seed as usize % RLNC_HMMAC_BYTES] ^= 1;
+            assert!(verify_hm_mac_128(&key, 77, 3, &rc, &rt, &rct).is_err());
+        }
+    }
 }

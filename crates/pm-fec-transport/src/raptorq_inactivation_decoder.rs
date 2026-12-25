@@ -293,4 +293,113 @@ mod tests {
             assert_eq!(dec.source_symbol(i), Some(&src[i]));
         }
     }
+
+    #[test]
+    fn prop_raptorq_worst_case_burst_and_random_erasures() {
+        const K: usize = 8;
+        const MAX_ROWS: usize = 32;
+        const SYM: usize = 32;
+        let mut src = [[0u8; SYM]; K];
+        for i in 0..K {
+            for j in 0..SYM {
+                src[i][j] = ((i * 53 + j * 13 + 7) & 0xFF) as u8;
+            }
+        }
+        let refs: [&[u8]; K] = [
+            &src[0], &src[1], &src[2], &src[3], &src[4], &src[5], &src[6], &src[7],
+        ];
+        let mut scratch = [0u8; K];
+        let mut repair = [0u8; SYM];
+
+        for burst_len in 1..=4usize {
+            let Ok(mut dec) = RaptorQInactivationDecoder::<K, MAX_ROWS, SYM>::try_new(K) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            for esi in burst_len..K {
+                assert_eq!(dec.push_symbol_by_esi(esi as u32, refs[esi]), Ok(()));
+            }
+            let mut esi = K as u32;
+            let mut solved = false;
+            while esi < (K + 20) as u32 {
+                assert_eq!(raptorq_encode_repair_symbol(&refs, esi, &mut scratch, &mut repair), Ok(()));
+                assert_eq!(dec.push_symbol_by_esi(esi, &repair), Ok(()));
+                if let Ok(st) = dec.try_decode()
+                    && st.solved
+                {
+                    solved = true;
+                    break;
+                }
+                esi += 1;
+            }
+            assert!(solved);
+            for i in 0..K {
+                assert_eq!(dec.source_symbol(i), Some(&src[i]));
+            }
+        }
+
+        let mut rng = 0xE2A5_0008_CAFE_1234u64;
+        for _ in 0..16 {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            let mask = ((z ^ (z >> 31)) & 0xFF) as u8;
+            let Ok(mut dec) = RaptorQInactivationDecoder::<K, MAX_ROWS, SYM>::try_new(K) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            for i in 0..K {
+                if ((mask >> i) & 1) == 0 {
+                    assert_eq!(dec.push_symbol_by_esi(i as u32, refs[i]), Ok(()));
+                }
+            }
+            let mut esi = (K + 1) as u32;
+            let mut solved = false;
+            while esi < (K + 25) as u32 {
+                assert_eq!(raptorq_encode_repair_symbol(&refs, esi, &mut scratch, &mut repair), Ok(()));
+                assert_eq!(dec.push_symbol_by_esi(esi, &repair), Ok(()));
+                if let Ok(st) = dec.try_decode()
+                    && st.solved
+                {
+                    solved = true;
+                    break;
+                }
+                esi += 1;
+            }
+            assert!(solved);
+            for i in 0..K {
+                assert_eq!(dec.source_symbol(i), Some(&src[i]));
+            }
+        }
+    }
+
+    #[test]
+    fn prop_raptorq_insufficient_rank_and_already_solved() {
+        const K: usize = 4;
+        const SYM: usize = 8;
+        assert_eq!(
+            RaptorQInactivationDecoder::<K, 8, SYM>::try_new(0).err(),
+            Some(InactivationDecoderError::InvalidSourceCount)
+        );
+        let Ok(mut dec) = RaptorQInactivationDecoder::<K, 8, SYM>::try_new(K) else {
+            assert!(core::hint::black_box(false));
+            return;
+        };
+        let row = [1u8, 0, 0, 0];
+        let sym = [0x42u8; SYM];
+        for _ in 0..3 {
+            assert_eq!(dec.push_equation(&row, &sym), Ok(()));
+        }
+        assert_eq!(
+            dec.try_decode(),
+            Err(InactivationDecoderError::InsufficientRank { rank: 3, required: 4 })
+        );
+        assert_eq!(dec.push_equation(&row, &sym), Ok(()));
+        assert_eq!(
+            dec.try_decode(),
+            Err(InactivationDecoderError::InsufficientRank { rank: 1, required: 4 })
+        );
+        assert_eq!(dec.source_symbol(0), None);
+    }
 }

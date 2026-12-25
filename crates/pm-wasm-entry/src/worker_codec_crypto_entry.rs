@@ -192,4 +192,31 @@ mod tests {
         );
         assert_eq!(&buf[..BLAKE3_DIGEST_BYTES], &expected);
     }
+
+    #[test]
+    fn prop_codec_crypto_exports_adversarial_c_abi_bounds() {
+        assert_eq!(unsafe { pm_crypto_garner_reconstruct_i64(core::ptr::null()) }, 0);
+        assert_eq!(unsafe { pm_crypto_garner_project_m61(core::ptr::null()) }, 0);
+        let bad_res = [255u8; PRIME_COUNT];
+        assert_eq!(unsafe { pm_crypto_garner_reconstruct_i64(bad_res.as_ptr()) }, 0);
+        assert_eq!(unsafe { pm_crypto_garner_project_m61(bad_res.as_ptr()) }, 0);
+
+        let key = [0u8; 32];
+        let body = [0u8; WIRE_MAX_PAYLOAD_BYTES];
+        assert_eq!(unsafe { pm_crypto_verify_rlnc_hm_mac(core::ptr::null(), 0, 0, core::ptr::null()) }, 0);
+        assert_eq!(unsafe { pm_crypto_verify_rlnc_hm_mac(key.as_ptr(), 0, 0, core::ptr::null()) }, 0);
+        assert_eq!(unsafe { pm_crypto_verify_rlnc_hm_mac(core::ptr::null(), 0, 0, body.as_ptr()) }, 0);
+        assert_eq!(unsafe { pm_crypto_verify_rlnc_hm_mac(key.as_ptr(), u64::MAX, u16::MAX, body.as_ptr()) }, 1);
+        let mut bad_body = body;
+        bad_body[RLNC_COEFFS_BYTES] = 1;
+        assert_eq!(unsafe { pm_crypto_verify_rlnc_hm_mac(key.as_ptr(), u64::MAX, u16::MAX, bad_body.as_ptr()) }, 0);
+
+        let mut out32 = [0u8; BLAKE3_DIGEST_BYTES];
+        assert_eq!(unsafe { pm_crypto_blake3_leaf_280kib(0, core::ptr::null(), 0, core::ptr::null_mut()) }, 0);
+        assert_eq!(unsafe { pm_crypto_blake3_leaf_280kib(0, core::ptr::null(), usize::MAX, out32.as_mut_ptr()) }, 0);
+        assert_eq!(unsafe { pm_crypto_blake3_leaf_280kib(0, out32.as_ptr(), 0, out32.as_mut_ptr()) }, 1);
+        assert_eq!(unsafe { pm_crypto_blake3_leaf_280kib(u64::MAX, out32.as_ptr(), 8, core::ptr::null_mut()) }, 0);
+        let _ = pm_crypto_record_audit_defcon(0);
+        let _ = pm_crypto_record_audit_defcon(u32::MAX);
+    }
 }

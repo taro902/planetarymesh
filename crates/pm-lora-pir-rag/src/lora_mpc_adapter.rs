@@ -687,4 +687,102 @@ mod tests {
         );
         Ok(())
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_byzantine_l2_clip_monotonicity_and_i64_extremes() -> Result<(), LoraPirError> {
+        let mut rng = 0xB72A_1234_5678_90EFu64;
+        for _ in 0..500 {
+            let len = ((splitmix64(&mut rng) as usize) % 16) + 1;
+            let mut grads = Vec::with_capacity(len);
+            for _ in 0..len {
+                let raw = (splitmix64(&mut rng) as i64) % (Q824_ONE * 64);
+                grads.push(raw);
+            }
+            let cap_root = (splitmix64(&mut rng) % (Q824_ONE as u64 * 16)) + 1;
+            let max_sq = u128::from(cap_root) * u128::from(cap_root);
+            let before_sq = compute_l2_norm_sq_q824(&grads)?;
+            let orig = grads.clone();
+            let clipped = byzantine_clip_l2_q824(&mut grads, max_sq)?;
+            let after_sq = compute_l2_norm_sq_q824(&grads)?;
+            assert!(after_sq <= max_sq);
+            assert!(after_sq <= before_sq);
+            if !clipped {
+                assert_eq!(grads, orig);
+            } else {
+                assert!(before_sq > max_sq);
+                for (&o, &c) in orig.iter().zip(grads.iter()) {
+                    if o >= 0 {
+                        assert!(c >= 0 && c <= o);
+                    } else {
+                        assert!(c <= 0 && c >= o);
+                    }
+                }
+            }
+        }
+        let mut zeros = [0i64; 8];
+        assert!(!byzantine_clip_l2_q824(&mut zeros, 1)?);
+        let mut ovf = [i64::MIN; 5];
+        assert_eq!(byzantine_clip_l2_q824(&mut ovf, 100), Err(LoraPirError::ArithmeticOverflow));
+        Ok(())
+    }
+
+    #[test]
+    fn prop_byzantine_l2_clip_i32_max_min_saturation_and_direction() -> Result<(), LoraPirError> {
+        let caps = [1u128, (Q824_ONE as u128).pow(2), (i32::MAX as u128).pow(2)];
+        for &len in &[1usize, 4, 16, 64] {
+            for &cap in &caps {
+                let mut grads = Vec::with_capacity(len);
+                for i in 0..len {
+                    grads.push(if (i & 1) == 0 {
+                        i64::from(i32::MAX)
+                    } else {
+                        i64::from(i32::MIN)
+                    });
+                }
+                let before = compute_l2_norm_sq_q824(&grads)?;
+                let clipped = byzantine_clip_l2_q824(&mut grads, cap)?;
+                let after = compute_l2_norm_sq_q824(&grads)?;
+                assert!(after <= cap && after <= before);
+                assert_eq!(clipped, before > cap);
+                for (i, &v) in grads.iter().enumerate() {
+                    if (i & 1) == 0 {
+                        assert!(v >= 0);
+                    } else {
+                        assert!(v <= 0);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prop_secret_share_mpc_epoch_multi_round_adversarial() -> Result<(), LoraPirError> {
+        let (mut state, _) = build_sample_state()?;
+        let digest_init = state.frozen_base_digest;
+        let param_len = state.total_lora_params();
+        for epoch in 0..10u64 {
+            let honest = vec![Q824_ONE / 32; param_len];
+            let mut byz_hi = vec![i64::from(i32::MAX); param_len];
+            byz_hi[0] = i64::from(i32::MIN);
+            let p0 = SecretSharedGradQ824::split_secret_q824(&honest, epoch, [epoch as u32, 1, 2, 3]);
+            let p1 = SecretSharedGradQ824::split_secret_q824(&byz_hi, epoch, [epoch as u32, 4, 5, 6]);
+            let rep = aggregate_and_apply_mpc_epoch(&mut state, &[p0, p1])?;
+            assert_eq!(rep.epoch, epoch);
+            assert!(rep.frozen_base_digest_preserved);
+            assert!(rep.peers_clipped >= 1);
+            assert!(rep.post_update_l2_norm_sq_q824 <= state.config.max_l2_norm_sq_q824);
+            assert_eq!(state.frozen_base_digest, digest_init);
+        }
+        assert_eq!(state.epoch, 10);
+        Ok(())
+    }
 }

@@ -373,4 +373,156 @@ mod tests {
         assert!(ntt_inverse(&mut poly));
         assert_eq!(poly, saved);
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn rand_ext2(rng: &mut u64) -> Ext2 {
+        Ext2::new(splitmix64(rng), splitmix64(rng))
+    }
+
+    #[test]
+    fn prop_ext2_field_axioms_comm_assoc_distrib() {
+        let mut rng = 0xE2F1_E1D0_9876_5432u64;
+        for _ in 0..1_024 {
+            let a = rand_ext2(&mut rng);
+            let b = rand_ext2(&mut rng);
+            let c = rand_ext2(&mut rng);
+
+            assert!(a.c0 < P61 && a.c1 < P61);
+            assert_eq!(a.add(b), b.add(a));
+            assert_eq!(a.add(b).add(c), a.add(b.add(c)));
+            assert_eq!(a.add(Ext2::ZERO), a);
+            assert_eq!(a.add(a.neg()), Ext2::ZERO);
+            assert_eq!(a.sub(b), a.add(b.neg()));
+
+            assert_eq!(a.mul(b), b.mul(a));
+            assert_eq!(a.mul(b).mul(c), a.mul(b.mul(c)));
+            assert_eq!(a.mul(Ext2::ONE), a);
+            assert_eq!(a.mul(Ext2::ZERO), Ext2::ZERO);
+            assert_eq!(a.mul(b.add(c)), a.mul(b).add(a.mul(c)));
+            assert_eq!(a.sqr(), a.mul(a));
+            assert_eq!(a.mul_i(), a.mul(I_UNIT));
+            assert_eq!(I_UNIT.sqr(), Ext2::new(P61 - 1, 0));
+        }
+    }
+
+    #[test]
+    fn prop_ext2_multiplicative_inverse_and_batch_invert() {
+        assert_eq!(Ext2::ZERO.inv(), None);
+        assert_eq!(Ext2::ONE.inv(), Some(Ext2::ONE));
+        assert_eq!(I_UNIT.inv(), Some(I_UNIT.neg()));
+        let mut empty: Vec<Ext2> = Vec::new();
+        assert!(batch_invert(&mut empty));
+
+        let mut with_zero = alloc::vec![Ext2::ONE, Ext2::ZERO, I_UNIT];
+        assert!(!batch_invert(&mut with_zero));
+
+        let mut rng = 0x1A2B_3C4D_5E6F_7081u64;
+        for _ in 0..512 {
+            let mut x = rand_ext2(&mut rng);
+            if x.is_zero() {
+                x = Ext2::ONE;
+            }
+            let Some(inv) = x.inv() else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(x.mul(inv), Ext2::ONE);
+            assert_eq!(inv.mul(x), Ext2::ONE);
+            assert!(inv.c0 < P61 && inv.c1 < P61);
+        }
+    }
+
+    #[test]
+    fn prop_ext2_canonical_p61_and_overflow_extremes() {
+        assert_eq!(m61_reduce_u64(P61), 0);
+        assert_eq!(m61_reduce_u64(P61 + 1), 1);
+        assert_eq!(m61_reduce_u64(u64::MAX), 7);
+        assert_eq!(m61_reduce_u128(u128::MAX), 63);
+        assert_eq!(m61_mul(P61 - 1, P61 - 1), 1);
+        assert_eq!(m61_mul(u64::MAX, u64::MAX), 49);
+        assert_eq!(m61_add(P61, P61), 0);
+        assert_eq!(m61_sub(0, P61), 0);
+        assert_eq!(m61_inv(0), 0);
+        assert_eq!(Ext2::new(P61, P61), Ext2::ZERO);
+        assert_eq!(Ext2::from_i64(i64::MIN).add(Ext2::from_i64(i64::MAX)), Ext2::from_i64(-1));
+        assert_eq!(m61_mul(2, INV_2_M61), 1);
+        assert_eq!(m61_mul(4, INV_4_M61), 1);
+
+        let mut bad0 = [0u8; 16];
+        bad0[..8].copy_from_slice(&P61.to_le_bytes());
+        assert_eq!(Ext2::from_le_bytes(bad0), None);
+        let mut bad1 = [0u8; 16];
+        bad1[8..].copy_from_slice(&P61.to_le_bytes());
+        assert_eq!(Ext2::from_le_bytes(bad1), None);
+        let sample = Ext2::new(P61 - 1, 123_456_789);
+        assert_eq!(Ext2::from_le_bytes(sample.to_le_bytes()), Some(sample));
+        assert_eq!(Ext2::primitive_root(0), None);
+        assert_eq!(Ext2::primitive_root(63), None);
+    }
+
+    #[test]
+    fn prop_ext2_ntt_roundtrip_and_linearity() {
+        assert!(!ntt_forward(&mut []));
+        assert!(!ntt_forward(&mut [Ext2::ONE]));
+        assert!(!ntt_forward(&mut [Ext2::ONE; 3]));
+        assert!(!ntt_inverse(&mut [Ext2::ONE; 6]));
+
+        let mut rng = 0x7777_8888_9999_AAAAu64;
+        for log2_n in 1..=8u32 {
+            let n = 1usize << log2_n;
+            let mut x = Vec::with_capacity(n);
+            let mut y = Vec::with_capacity(n);
+            for _ in 0..n {
+                x.push(rand_ext2(&mut rng));
+                y.push(rand_ext2(&mut rng));
+            }
+            let a = rand_ext2(&mut rng);
+            let b = rand_ext2(&mut rng);
+
+            let mut comb: Vec<Ext2> = x
+                .iter()
+                .zip(y.iter())
+                .map(|(xi, yi)| a.mul(*xi).add(b.mul(*yi)))
+                .collect();
+            let mut nx = x.clone();
+            let mut ny = y.clone();
+            assert!(ntt_forward(&mut nx));
+            assert!(ntt_forward(&mut ny));
+            assert!(ntt_forward(&mut comb));
+            for i in 0..n {
+                assert_eq!(comb[i], a.mul(nx[i]).add(b.mul(ny[i])));
+            }
+            assert!(ntt_inverse(&mut nx));
+            assert_eq!(nx, x);
+        }
+    }
+
+    #[test]
+    fn prop_ext2_ntt_convolution_theorem() {
+        let n = 32usize;
+        let mut rng = 0xC047_0107_1122_3344u64;
+        let a: Vec<Ext2> = (0..n).map(|_| rand_ext2(&mut rng)).collect();
+        let b: Vec<Ext2> = (0..n).map(|_| rand_ext2(&mut rng)).collect();
+        let mut expected = alloc::vec![Ext2::ZERO; n];
+        for i in 0..n {
+            for j in 0..n {
+                let idx = (i + j) % n;
+                expected[idx] = expected[idx].add(a[i].mul(b[j]));
+            }
+        }
+        let mut fa = a;
+        let mut fb = b;
+        assert!(ntt_forward(&mut fa));
+        assert!(ntt_forward(&mut fb));
+        let mut fc: Vec<Ext2> = fa.iter().zip(fb.iter()).map(|(x, y)| x.mul(*y)).collect();
+        assert!(ntt_inverse(&mut fc));
+        assert_eq!(fc, expected);
+    }
 }

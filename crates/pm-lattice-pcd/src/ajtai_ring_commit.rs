@@ -462,4 +462,101 @@ mod tests {
         );
         Ok(())
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn rand_poly(rng: &mut u64) -> RingPoly {
+        let mut coeffs = [0u16; RING_N];
+        for c in &mut coeffs {
+            *c = (splitmix64(rng) % (RING_Q as u64)) as u16;
+        }
+        RingPoly { coeffs }
+    }
+
+    #[test]
+    fn prop_ajtai_commit_linearity_and_scaling_stress() -> Result<(), LatticePcdError> {
+        let mut rng = 0xA17A_1000_2233_4455u64;
+        let mut seed = [0u8; 32];
+        for s in 0..2u8 {
+            seed[0] = s;
+            let matrix = AjtaiMatrix::expand_from_seed(&seed);
+            let zero_w = zero_witness();
+            assert_eq!(commit(&matrix, &zero_w)?, AjtaiCommitment::zero());
+            for _ in 0..4 {
+                let mut px = Vec::with_capacity(AJTAI_COLS);
+                let mut py = Vec::with_capacity(AJTAI_COLS);
+                for _ in 0..AJTAI_COLS {
+                    px.push(rand_poly(&mut rng));
+                    py.push(rand_poly(&mut rng));
+                }
+                let wx = AjtaiWitness::new(px)?;
+                let wy = AjtaiWitness::new(py)?;
+                let a = (splitmix64(&mut rng) % (RING_Q as u64)) as u16;
+                let b = (splitmix64(&mut rng) % (RING_Q as u64)) as u16;
+                let cx = commit(&matrix, &wx)?;
+                let cy = commit(&matrix, &wy)?;
+                assert!(cx.is_canonical() && cy.is_canonical());
+                let w_add = AjtaiWitness::linear_comb(1, &wx, 1, &wy)?;
+                assert_eq!(commit(&matrix, &w_add)?, cx.add(&cy));
+                let w_lin = AjtaiWitness::linear_comb(a, &wx, b, &wy)?;
+                let c_lin = commit(&matrix, &w_lin)?;
+                assert_eq!(c_lin, cx.scale(a).add(&cy.scale(b)));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prop_centered_linf_norm_exact_1664_boundary() -> Result<(), LatticePcdError> {
+        assert_eq!(linf_norm_centered(0), 0);
+        assert_eq!(linf_norm_centered(1_664), 1_664);
+        assert_eq!(linf_norm_centered(1_665), 1_664);
+        assert_eq!(linf_norm_centered(3_328), 1);
+        for v in 0..RING_Q {
+            let neg = if v == 0 { 0 } else { RING_Q - v };
+            assert_eq!(linf_norm_centered(v as u16), linf_norm_centered(neg as u16));
+            assert!(linf_norm_centered(v as u16) <= 1_664);
+        }
+        let mut w_edge = zero_witness();
+        w_edge.polys[0].coeffs[0] = 1_664;
+        assert_eq!(check_norm_bound(&w_edge, 1_664), Ok(()));
+        assert_eq!(
+            check_norm_bound(&w_edge, 1_663),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        w_edge.polys[0].coeffs[0] = 1_665;
+        assert_eq!(witness_linf_norm(&w_edge)?, 1_664);
+        assert_eq!(check_norm_bound(&w_edge, 1_664), Ok(()));
+        assert_eq!(
+            RingPoly::from_coeffs([RING_Q as u16; RING_N]),
+            Err(LatticePcdError::NonCanonicalCoeff)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn prop_ring_mul_negacyclic_comm_assoc_distrib() {
+        let mut rng = 0x9E6A_C1C0_3329_0256u64;
+        for _ in 0..16 {
+            let a = rand_poly(&mut rng);
+            let b = rand_poly(&mut rng);
+            let c = rand_poly(&mut rng);
+            assert_eq!(ring_mul_negacyclic(&a, &b), ring_mul_negacyclic(&b, &a));
+            assert_eq!(
+                ring_mul_negacyclic(&ring_mul_negacyclic(&a, &b), &c),
+                ring_mul_negacyclic(&a, &ring_mul_negacyclic(&b, &c))
+            );
+            assert_eq!(
+                ring_mul_negacyclic(&a, &ring_add(&b, &c)),
+                ring_add(&ring_mul_negacyclic(&a, &b), &ring_mul_negacyclic(&a, &c))
+            );
+            assert_eq!(ring_sub(&ring_add(&a, &b), &b), a);
+        }
+    }
 }

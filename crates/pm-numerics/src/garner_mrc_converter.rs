@@ -63,8 +63,9 @@ pub struct GarnerOutput {
 
 #[must_use]
 pub const fn mersenne61_canonicalize(r: u64) -> u64 {
-    let carry = (r + 1) >> 61;
-    (r + carry) & MERSENNE_P61
+    let s1 = (r & MERSENNE_P61) + (r >> 61);
+    let carry = (s1 + 1) >> 61;
+    (s1 + carry) & MERSENNE_P61
 }
 
 #[must_use]
@@ -284,5 +285,167 @@ mod tests {
                 modulus: 251,
             })
         );
+    }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_mersenne61_field_axioms_and_extremes() {
+        assert_eq!(mersenne61_canonicalize(u64::MAX), 7);
+        assert_eq!(mersenne61_canonicalize(MERSENNE_P61), 0);
+        assert_eq!(mersenne61_canonicalize(MERSENNE_P61 + 1), 1);
+        assert_eq!(mersenne61_reduce_u64(u64::MAX), 7);
+        assert_eq!(mersenne61_reduce_u64(MERSENNE_P61), 0);
+        assert_eq!(mersenne61_mul(MERSENNE_P61 - 1, MERSENNE_P61 - 1), 1);
+        assert_eq!(mersenne61_add(MERSENNE_P61, MERSENNE_P61), 0);
+        assert_eq!(mersenne61_sub(0, 1), MERSENNE_P61 - 1);
+
+        let mut rng = 0xD00D_F00D_1337_BEEFu64;
+        for _ in 0..4_096 {
+            let a = splitmix64(&mut rng);
+            let b = splitmix64(&mut rng);
+            let c = splitmix64(&mut rng);
+            let ra = a % MERSENNE_P61;
+            let rb = b % MERSENNE_P61;
+            let rc = c % MERSENNE_P61;
+
+            let ab_add = mersenne61_add(a, b);
+            assert!(ab_add < MERSENNE_P61);
+            assert_eq!(ab_add, mersenne61_add(b, a));
+            assert_eq!(mersenne61_add(ab_add, c), mersenne61_add(a, mersenne61_add(b, c)));
+            assert_eq!(mersenne61_sub(ab_add, b), ra);
+            assert_eq!(mersenne61_add(mersenne61_sub(a, b), b), ra);
+
+            let ab_mul = mersenne61_mul(a, b);
+            assert!(ab_mul < MERSENNE_P61);
+            assert_eq!(ab_mul, mersenne61_mul(b, a));
+            assert_eq!(mersenne61_mul(ab_mul, c), mersenne61_mul(a, mersenne61_mul(b, c)));
+            assert_eq!(
+                mersenne61_mul(a, mersenne61_add(b, c)),
+                mersenne61_add(mersenne61_mul(a, b), mersenne61_mul(a, c))
+            );
+            assert_eq!(mersenne61_mul(a, 1), ra);
+            assert_eq!(mersenne61_mul(a, 0), 0);
+            let exp_mul = (((ra as u128) * (rb as u128)) % (MERSENNE_P61 as u128)) as u64;
+            assert_eq!(ab_mul, exp_mul);
+            assert_eq!(mersenne61_add(ra, rb), ((ra + rb) % MERSENNE_P61));
+            assert_eq!(mersenne61_sub(ra, rc), ((ra + MERSENNE_P61 - rc) % MERSENNE_P61));
+        }
+    }
+
+    #[test]
+    fn prop_garner_roundtrip_thousands_and_sign_cliff() {
+        let half = M8_HALF as i64;
+        let cliffs = [
+            0i64,
+            1,
+            -1,
+            M4 as i64,
+            -(M4 as i64),
+            half - 1,
+            half,
+            -half,
+            -half + 1,
+        ];
+        for &x in &cliffs {
+            let Ok(out) = reconstruct_signed(encode_i64_residues(x)) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(out.signed_value, x);
+            assert_eq!(out.is_negative, x < 0);
+            let exp_m61 = (x as i128).rem_euclid(MERSENNE_P61 as i128) as u64;
+            assert_eq!(out.mersenne61_value, exp_m61);
+        }
+
+        let span = (M8_HALF as u128) * 2 + 1;
+        let mut rng = 0xCAFE_BABE_DEAD_0042u64;
+        for _ in 0..4_096 {
+            let hi = splitmix64(&mut rng) as u128;
+            let lo = splitmix64(&mut rng) as u128;
+            let raw = (hi << 64) | lo;
+            let x = ((raw % span) as i128 - (M8_HALF as i128)) as i64;
+            let res = encode_i64_residues(x);
+            let Ok(out) = reconstruct_signed(res) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(out.signed_value, x);
+            assert_eq!(out.is_negative, x < 0);
+            assert_eq!(is_negative_from_digits(&out.mixed_radix_digits), x < 0);
+            let exp_u = (x as i128).rem_euclid(M8 as i128) as u64;
+            assert_eq!(out.unsigned_value, exp_u);
+            let exp_m61 = (x as i128).rem_euclid(MERSENNE_P61 as i128) as u64;
+            assert_eq!(out.mersenne61_value, exp_m61);
+            for k in 0..PRIME_COUNT {
+                assert!((out.mixed_radix_digits[k] as u32) < PRIMES_8[k]);
+            }
+        }
+    }
+
+    #[test]
+    fn prop_garner_rejects_every_out_of_range_prime_residue() {
+        for idx in 0..PRIME_COUNT {
+            let mut r = [0u8; PRIME_COUNT];
+            r[idx] = PRIMES_8[idx] as u8;
+            assert_eq!(
+                reconstruct_signed(r),
+                Err(GarnerError::ResidueOutOfRange {
+                    prime_index: idx,
+                    residue: PRIMES_8[idx] as u8,
+                    modulus: PRIMES_8[idx],
+                })
+            );
+            r[idx] = u8::MAX;
+            assert_eq!(
+                compute_mixed_radix_digits(r),
+                Err(GarnerError::ResidueOutOfRange {
+                    prime_index: idx,
+                    residue: u8::MAX,
+                    modulus: PRIMES_8[idx],
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn prop_garner_rns_homomorphism_under_add_sub_mul() {
+        let mut rng = 0x1234_5678_9ABC_DEF0u64;
+        for _ in 0..512 {
+            let a = (splitmix64(&mut rng) as i64) % 1_000_000_000i64;
+            let b = (splitmix64(&mut rng) as i64) % 1_000_000_000i64;
+            let ra = encode_i64_residues(a);
+            let rb = encode_i64_residues(b);
+            let mut r_add = [0u8; PRIME_COUNT];
+            let mut r_sub = [0u8; PRIME_COUNT];
+            let mut r_mul = [0u8; PRIME_COUNT];
+            for i in 0..PRIME_COUNT {
+                let p = PRIMES_8[i];
+                r_add[i] = (((ra[i] as u32) + (rb[i] as u32)) % p) as u8;
+                r_sub[i] = (((ra[i] as u32) + p - (rb[i] as u32)) % p) as u8;
+                r_mul[i] = (((ra[i] as u32) * (rb[i] as u32)) % p) as u8;
+            }
+            let Ok(oa) = reconstruct_signed(r_add) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            let Ok(os) = reconstruct_signed(r_sub) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            let Ok(om) = reconstruct_signed(r_mul) else {
+                assert!(core::hint::black_box(false));
+                return;
+            };
+            assert_eq!(oa.signed_value, a + b);
+            assert_eq!(os.signed_value, a - b);
+            assert_eq!(om.signed_value, a * b);
+        }
     }
 }

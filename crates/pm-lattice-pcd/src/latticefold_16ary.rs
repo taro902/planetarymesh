@@ -454,4 +454,91 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn prop_16ary_depth5_leaf_index_extremes_0_max_and_oob() -> Result<(), LatticePcdError> {
+        let total = leaves_16ary(5)?;
+        assert_eq!(total, 1_048_576);
+        let step = total / (FOLD_ARITY_16 as u64);
+        let mut ivs = [LatticeDagInterval {
+            child_index: 0,
+            start_leaf: 0,
+            end_leaf: 0,
+        }; FOLD_ARITY_16];
+        for (i, slot) in ivs.iter_mut().enumerate() {
+            let s = (i as u64) * step;
+            *slot = LatticeDagInterval {
+                child_index: i as u8,
+                start_leaf: s,
+                end_leaf: s + step,
+            };
+        }
+        assert_eq!(ivs[0].start_leaf, 0);
+        assert_eq!(ivs[FOLD_ARITY_16 - 1].end_leaf - 1, 1_048_575);
+        validate_16ary_dag_intervals(&ivs, 0, 1_048_576)?;
+        assert_eq!(
+            validate_16ary_dag_intervals(&ivs, 0, 1_048_577),
+            Err(LatticePcdError::InvalidDagInterval)
+        );
+        assert_eq!(
+            validate_16ary_dag_intervals(&ivs, 0, 0),
+            Err(LatticePcdError::InvalidDagInterval)
+        );
+        assert_eq!(
+            validate_16ary_dag_intervals(&ivs[..15], 0, 1_048_576),
+            Err(LatticePcdError::InvalidChildCount)
+        );
+        assert_eq!(
+            validate_16ary_dag_intervals(&ivs, u64::MAX - 16, u64::MAX),
+            Err(LatticePcdError::InvalidDagInterval)
+        );
+        assert_eq!(leaves_16ary(16), Err(LatticePcdError::InvalidDepth));
+        assert_eq!(gain_factor_vs_4ary(16), Err(LatticePcdError::InvalidDepth));
+        Ok(())
+    }
+
+    #[test]
+    fn prop_16ary_fold_multi_epoch_random_and_tamper() -> Result<(), LatticePcdError> {
+        let matrix = AjtaiMatrix::expand_from_seed(&[0xABu8; 32]);
+        let step = 65_536u64;
+        for &epoch_id in &[0u64, 1, 999, u64::MAX] {
+            let mut ivs = Vec::with_capacity(FOLD_ARITY_16);
+            let mut chs = Vec::with_capacity(FOLD_ARITY_16);
+            for i in 0..FOLD_ARITY_16 {
+                let s = (i as u64) * step;
+                let e = s + step;
+                ivs.push(LatticeDagInterval {
+                    child_index: i as u8,
+                    start_leaf: s,
+                    end_leaf: e,
+                });
+                let w = make_child_witness(i + (epoch_id as usize & 7))?;
+                let com = commit(&matrix, &w)?;
+                chs.push(LatticeFoldInstance::new(4, epoch_id, s, e, com, 1_664)?);
+            }
+            let intervals: [LatticeDagInterval; FOLD_ARITY_16] =
+                ivs.try_into().map_err(|_| LatticePcdError::InvalidChildCount)?;
+            let children: [LatticeFoldInstance; FOLD_ARITY_16] =
+                chs.try_into().map_err(|_| LatticePcdError::InvalidChildCount)?;
+            let proof = fold_16ary_commitments(epoch_id, 5, &intervals, &children)?;
+            verify_16ary_fold(&intervals, &children, &proof)?;
+
+            let mut bad_norm = proof.clone();
+            bad_norm.folded_norm = bad_norm.folded_norm.wrapping_add(1);
+            assert_eq!(
+                verify_16ary_fold(&intervals, &children, &bad_norm),
+                Err(LatticePcdError::FoldProofInvalid)
+            );
+            let mut bad_ch = proof.clone();
+            bad_ch.challenges[0] = (u32::from(bad_ch.challenges[0]) % (RING_Q - 1) + 1) as u16;
+            if bad_ch.challenges[0] == proof.challenges[0] {
+                bad_ch.challenges[0] = if bad_ch.challenges[0] == 1 { 2 } else { 1 };
+            }
+            assert_eq!(
+                verify_16ary_fold(&intervals, &children, &bad_ch),
+                Err(LatticePcdError::FoldProofInvalid)
+            );
+        }
+        Ok(())
+    }
 }

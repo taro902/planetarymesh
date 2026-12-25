@@ -172,4 +172,22 @@ mod tests {
         let qd_ptr = unsafe { unaligned.as_mut_ptr().add(1).cast::<i64>() };
         let _ = unsafe { pm_net_rls_observe_owd(1_000, 5_000, qd_ptr) };
     }
+
+    #[test]
+    fn prop_network_exports_adversarial_c_abi_bounds() {
+        let mut meta = [0u32; 4];
+        let pkt = [0xFFu8; 32];
+        assert_eq!(unsafe { pm_net_decode_wire_header(core::ptr::null(), 0, core::ptr::null_mut()) }, 0);
+        assert_eq!(unsafe { pm_net_decode_wire_header(pkt.as_ptr(), usize::MAX, meta.as_mut_ptr()) }, 0);
+        assert_eq!(unsafe { pm_net_decode_wire_header(pkt.as_ptr(), 0, meta.as_mut_ptr()) }, 0);
+        assert_eq!(unsafe { pm_net_decode_wire_header(pkt.as_ptr(), pkt.len(), core::ptr::null_mut()) }, 0);
+        assert_eq!(unsafe { pm_net_decode_wire_header(pkt.as_ptr(), 16, meta.as_mut_ptr()) }, 0);
+        assert_eq!(unsafe { pm_net_decode_wire_header(pkt.as_ptr(), pkt.len(), meta.as_mut_ptr()) }, 0);
+        let _ = pm_net_dcsctp_can_send(0, 0, 0);
+        let _ = pm_net_dcsctp_can_send(usize::MAX, usize::MAX, usize::MAX);
+        let _ = unsafe { pm_net_rls_observe_owd(0, i64::MIN, core::ptr::null_mut()) };
+        let _ = unsafe { pm_net_rls_observe_owd(u64::MAX, i64::MAX, core::ptr::null_mut()) };
+        let _ = pm_net_weibull_probe_secs(0);
+        let _ = pm_net_weibull_probe_secs(u64::MAX);
+    }
 }

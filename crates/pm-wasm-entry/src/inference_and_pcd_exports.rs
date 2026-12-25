@@ -197,4 +197,26 @@ mod tests {
         assert!(unsafe { pm_fec_gf256_inv_and_cl13_magic(2, p0) } > 0);
         assert_eq!(unsafe { p0.read_unaligned() }, SAB_CL13_MAGIC);
     }
+
+    #[test]
+    fn prop_inference_pcd_exports_adversarial_c_abi_bounds() {
+        assert_eq!(unsafe { pm_mpc_pcg_params_check(core::ptr::null_mut(), core::ptr::null_mut()) }, -1);
+        assert_eq!(unsafe { pm_mpc_ggm_path_bit(u32::MAX, u32::MAX) }, -1);
+        assert_eq!(unsafe { pm_pcd_whir_next_coset(0, 0, 0, core::ptr::null_mut()) }, -1);
+        let mut slot = 0u32;
+        assert_eq!(unsafe { pm_pcd_whir_next_coset(u32::MAX, u32::MAX, 0, &mut slot) }, -1);
+        assert_eq!(unsafe { pm_ternary_encode_5trits(i32::MIN, i32::MAX, 2, -2, 0) }, -1);
+        assert_eq!(unsafe { pm_ternary_lut4_dot_4(i32::MIN, i32::MAX, i32::MIN, i32::MAX, u32::MAX) }, i32::MIN);
+        let _ = unsafe { pm_ternary_lut4_dot_4(i32::MIN, i32::MAX, i32::MIN, i32::MAX, 80) };
+        assert_eq!(unsafe { pm_sched_ring_overlap_check(0, core::ptr::null_mut(), core::ptr::null_mut()) }, -1);
+        let mut a = 0u32;
+        let mut b = 0u32;
+        assert_eq!(unsafe { pm_sched_ring_overlap_check(u32::MAX, &mut a, &mut b) }, -1);
+        let _ = unsafe { pm_sched_tree_specdec_speedup_x100(u32::MAX, 0) };
+        assert_eq!(unsafe { pm_fec_gf256_inv_and_cl13_magic(0, core::ptr::null_mut()) }, -1);
+        assert_eq!(unsafe { pm_fec_gf256_inv_and_cl13_magic(0, &mut a) }, -1);
+        assert_eq!(unsafe { pm_fec_gf256_inv_and_cl13_magic(u32::MAX, &mut a) }, -1);
+        assert_eq!(unsafe { pm_ternary_paged_kv_block_count(0) }, -1);
+        assert_eq!(unsafe { pm_ternary_paged_kv_block_count(u32::MAX) }, -1);
+    }
 }

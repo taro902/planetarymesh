@@ -310,4 +310,23 @@ mod tests {
             POST_CHALLENGE_PAGES as i32
         );
     }
+
+    #[test]
+    fn prop_mpc_routing_exports_adversarial_c_abi_bounds() {
+        assert_eq!(pm_mpc_rss_scalar_mul_check(u64::MAX, 0, 0, 0, 0, 0, 0, 0, 0), -1);
+        assert_eq!(pm_mpc_rss_scalar_mul_check(1, 2, 3, 4, 5, 6, 7, 8, 1), 0);
+        assert_eq!(pm_mpc_beaver_comm_savings(u32::MAX), u32::MAX);
+        assert_eq!(unsafe { pm_ivc_proof_size_budget_check(core::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { pm_ivc_proof_size_budget_check(core::ptr::null(), u32::MAX) }, -1);
+        let dummy = [0u8; 4];
+        assert_eq!(unsafe { pm_ivc_proof_size_budget_check(dummy.as_ptr(), 4) }, 0);
+        let _ = pm_moe_vivaldi_rtt_guarded_q824(i64::MIN, i64::MAX, i64::MIN, i64::MAX, i64::MAX, i64::MIN, i64::MAX, i64::MIN, u64::MAX);
+        assert_eq!(unsafe { pm_moe_sinkhorn_cap_feasible(0, core::ptr::null()) }, -1);
+        assert_eq!(unsafe { pm_moe_sinkhorn_cap_feasible(u32::MAX, core::ptr::null()) }, -1);
+        assert_eq!(pm_indirect_queue_validate_task(u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX), 0);
+        assert_eq!(pm_indirect_queue_validate_task(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), 0);
+        assert_eq!(unsafe { pm_opfs_post_sample_16_of_70(u64::MAX, u32::MAX, core::ptr::null(), core::ptr::null(), core::ptr::null_mut()) }, -1);
+        assert_eq!(unsafe { pm_sab_cl9_cl12_validate_header(core::ptr::null(), 0) }, -1);
+        assert_eq!(unsafe { pm_sab_cl9_cl12_validate_header(core::ptr::null(), u32::MAX) }, -1);
+    }
 }

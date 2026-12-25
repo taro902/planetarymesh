@@ -484,4 +484,82 @@ mod tests {
         assert_eq!(fp61_add(u64::MAX, u64::MAX), 14);
         assert_eq!(fp61_add(P61, P61), 0);
     }
+
+    fn splitmix64(state: &mut u64) -> u64 {
+        *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = *state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    #[test]
+    fn prop_dcf_full_domain_boundaries_0_n_minus_1_and_random_alpha() -> Result<(), MpcFssError> {
+        let mut rng = 0xDCF0_1400_5566_7788u64;
+        let alphas = [
+            0u16,
+            1,
+            DCF_DOMAIN_SIZE - 1,
+            (splitmix64(&mut rng) % u64::from(DCF_DOMAIN_SIZE)) as u16,
+            (splitmix64(&mut rng) % u64::from(DCF_DOMAIN_SIZE)) as u16,
+            (splitmix64(&mut rng) % u64::from(DCF_DOMAIN_SIZE)) as u16,
+            (splitmix64(&mut rng) % u64::from(DCF_DOMAIN_SIZE)) as u16,
+        ];
+        for &alpha in &alphas {
+            let s0 = [splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32];
+            let s1 = [splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32, splitmix64(&mut rng) as u32];
+            let beta = (splitmix64(&mut rng) % (P61 - 1)) + 1;
+            let (k0, k1) = dcf_gen(alpha, beta, s0, s1)?;
+            let mut probes = alloc::vec![
+                0u16,
+                1,
+                alpha.saturating_sub(1),
+                alpha,
+                alpha.saturating_add(1).min(DCF_DOMAIN_SIZE - 1),
+                DCF_DOMAIN_SIZE - 2,
+                DCF_DOMAIN_SIZE - 1,
+            ];
+            for _ in 0..128 {
+                probes.push((splitmix64(&mut rng) % u64::from(DCF_DOMAIN_SIZE)) as u16);
+            }
+            for x in probes {
+                let v0 = dcf_eval(&k0, x)?;
+                let v1 = dcf_eval(&k1, x)?;
+                assert!(v0 < P61 && v1 < P61);
+                let recon = fp61_add(v0, v1);
+                let exp = if x < alpha { beta } else { 0 };
+                assert_eq!(recon, exp);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prop_dcf_exhaustive_sweep_single_alpha_all_16384_points() -> Result<(), MpcFssError> {
+        let seed0 = [0x1111_2222, 0x3333_4444, 0x5555_6666, 0x7777_8888];
+        let seed1 = [0x9999_AAAA, 0xBBBB_CCCC, 0xDDDD_EEEE, 0x1357_2468];
+        let alpha = 9_731u16;
+        let beta = P61 - 1;
+        let (k0, k1) = dcf_gen(alpha, beta, seed0, seed1)?;
+        for x in 0..DCF_DOMAIN_SIZE {
+            let v0 = dcf_eval(&k0, x)?;
+            let v1 = dcf_eval(&k1, x)?;
+            let expected = if x < alpha { beta } else { 0 };
+            assert_eq!(fp61_add(v0, v1), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn prop_dcf_rejects_invalid_party_and_non_canonical_beta() -> Result<(), MpcFssError> {
+        let s0 = [1u32; 4];
+        let s1 = [2u32; 4];
+        assert_eq!(dcf_gen(DCF_DOMAIN_SIZE, 1, s0, s1), Err(MpcFssError::DomainOutOfRange));
+        assert_eq!(dcf_gen(0, P61, s0, s1), Err(MpcFssError::NonCanonicalFieldElement));
+        let (mut k0, _k1) = dcf_gen(5, 7, s0, s1)?;
+        assert_eq!(dcf_eval(&k0, DCF_DOMAIN_SIZE), Err(MpcFssError::DomainOutOfRange));
+        k0.party = 2;
+        assert_eq!(dcf_eval(&k0, 0), Err(MpcFssError::InvalidPartyId));
+        Ok(())
+    }
 }

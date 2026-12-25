@@ -456,4 +456,71 @@ mod tests {
         ensure(write_cl17_24_line(&mut short, 17, &line) == Err(SabExt17Error::BufferTooSmall))?;
         ensure(read_cl17_24_line(&short, 17) == Err(SabExt17Error::BufferTooSmall))
     }
+
+    #[test]
+    fn prop_cl17_cl24_exhaustive_every_single_bit_flip_detected() -> Result<(), SabExt17Error> {
+        let mut rng = 0xC117_2400_9876_5432u64;
+        let mut next_i32 = || {
+            rng = rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = rng;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            (z ^ (z >> 31)) as i32
+        };
+        let mut sab = [0i32; 800];
+        let mut flips_checked = 0usize;
+        for cl_id in 17u32..=24u32 {
+            let magic = cl17_24_expected_magic(cl_id)?;
+            let mut payload = [0i32; CL17_24_PAYLOAD_WORDS];
+            for slot in &mut payload {
+                *slot = next_i32();
+            }
+            let line = SabCl17To24Line::new_with_checksum(magic, SAB_CL17_CL24_VERSION, payload);
+            write_cl17_24_line(&mut sab, cl_id, &line)?;
+            ensure(read_cl17_24_line(&sab, cl_id)? == line)?;
+
+            for word_off in 0..=CL17_24_CHECKSUM_WORD_IDX {
+                let idx = cl17_24_word_index(cl_id, word_off)?;
+                for bit in 0..32u32 {
+                    let mask = 1i32 << bit;
+                    sab[idx] ^= mask;
+                    let res = read_cl17_24_line(&sab, cl_id);
+                    if word_off < 2 {
+                        ensure(res == Err(SabExt17Error::InvalidMagicOrVersion))?;
+                    } else {
+                        ensure(res == Err(SabExt17Error::ChecksumMismatch))?;
+                    }
+                    sab[idx] ^= mask;
+                    flips_checked += 1;
+                }
+            }
+            ensure(read_cl17_24_line(&sab, cl_id)? == line)?;
+        }
+        ensure(flips_checked == 8 * 23 * 32)
+    }
+
+    #[test]
+    fn prop_cl17_cl24_padding_isolation_and_line_cross_talk() -> Result<(), SabExt17Error> {
+        let mut sab = [0i32; 800];
+        let mut expected = [SabCl17To24Line { words: [0i32; 32] }; 8];
+        for cl_id in 17u32..=24u32 {
+            let magic = cl17_24_expected_magic(cl_id)?;
+            let line = SabCl17To24Line::new_with_checksum(
+                magic,
+                SAB_CL17_CL24_VERSION,
+                [cl_id as i32 * 17; 20],
+            );
+            expected[(cl_id - 17) as usize] = line;
+            write_cl17_24_line(&mut sab, cl_id, &line)?;
+        }
+        for cl_id in 17u32..=24u32 {
+            ensure(read_cl17_24_line(&sab, cl_id)? == expected[(cl_id - 17) as usize])?;
+        }
+        let pad_idx = cl17_24_word_index(21, 31)?;
+        sab[pad_idx] = i32::MIN;
+        let read_back = read_cl17_24_line(&sab, 21)?;
+        ensure(read_back.words[31] == i32::MIN)?;
+        ensure(read_cl17_24_line(&sab, 20)? == expected[3])?;
+        ensure(read_cl17_24_line(&sab, 22)? == expected[5])
+    }
 }
