@@ -96,21 +96,61 @@ Deterministic dark-studio simulation captures of the four core runtime planes.
 
 ## 03 · SYSTEM BLUEPRINT
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_pipeline_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_pipeline_light.svg">
-    <img src="assets/svg/blueprint_pipeline_dark.svg" alt="Six-stage PlanetaryMesh runtime pipeline schematic" width="100%">
-  </picture>
-</p>
+```text
+══════════════════════════════════════════════════════════════════════════════════
+FIG 01 · SYSTEM PIPELINE & SERPENTINE PROTOCOL BUS           32 CRATES · 29 NO_STD
+──────────────────────────────────────────────────────────────────────────────────
+┌──────────────────┐          ┌────────────────────┐          ┌──────────────────┐
+│ [01 ADMISSION]   │          │ [02 PQ TRANSPORT]  │          │ [03 INFERENCE]   │
+├──────────────────┤          ├────────────────────┤          ├──────────────────┤
+│ pm-rln-dht       │ 1,152 B  │ crypto-zig PQC     │ 1,088 B  │ pm-mla-latent    │
+│ pm-scheduler     ├─────────►│ FIPS 203/204/205   ├─────────►│ 28.44x Q2 latent │
+│ ZK-RLN rate gate │   MTU    │ X25519+ML-KEM-768  │   cell   │ 1-bit E8P quant  │
+│ Tit-for-Tat      │          │ 3-hop Sphinx onion │          │ pm-eagle-disagg  │
+│ FedNova weights  │          │ GF(256) RLNC FEC   │          │ 5.63x · DPF LoRA │
+└──────────────────┘          └────────────────────┘          └────────┬─────────┘
+                                                                       │
+          ┌─────────────◄─── 144 B/tok · MLA Q2 + EAGLE-3 ─────────────┘
+          ▼
+┌─────────┴────────┐          ┌────────────────────┐          ┌──────────────────┐
+│ [04 COMPUTE]     │          │ [05 PROOFS]        │          │ [06 BROWSER SAB] │
+├──────────────────┤          ├────────────────────┤          ├──────────────────┤
+│ pm-gir-mlir      │ Fp61Ext2 │ pm-webgpu-prover   │  folded  │ pm-abi (0 deps)  │
+│ 5->1 fusion      ├─────────►│ SumCheck prover    ├─────────►│ 5,115,904 B SAB  │
+│ 46 WGSL shaders  │  limbs   │ pm-lattice-pcd     │  commit  │ 32 × 128 B CL    │
+│ <= 300 us frame  │          │ 16-ary · d = 5     │          │ 67 C-ABI exports │
+│ N-2 GPU governor │          │ q=3329 · |c|<=1664 │          │ 0 B headless UI  │
+└──────────────────┘          └────────────────────┘          └────────┬─────────┘
+                                                                       │
+          ◄─────── FNV-1a torn-frame guard · zero-heap hot path ───────┘
+══════════════════════════════════════════════════════════════════════════════════
+```
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_sab_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_sab_light.svg">
-    <img src="assets/svg/blueprint_sab_dark.svg" alt="Frozen 5,115,904 byte SharedArrayBuffer register map from 0x000000 to 0x4E1000" width="100%">
-  </picture>
-</p>
+```text
+══════════════════════════════════════════════════════════════════════════════════
+FIG 02 · SHAREDARRAYBUFFER REGISTER MAP       0x000000..0x4E1000 · 1,249 × 4,096 B
+──────────────────────────────────────────────────────────────────────────────────
+0x000000 0x001000  0x021000        0x121000      0x261000      0x3A1000   0x4E1000
+│          │           │               │             │             │             │
+┌──────────┬───────────┬───────────────┬─────────────┬─────────────┬─────────────┐
+│ CTRL 4K  │ SPSC 128K │ FLIGHT REC 1M │   PLANE 0   │   PLANE 1   │   PLANE 2   │
+│ 4,096 B  │ 131,072 B │  1,048,576 B  │ 1,310,720 B │ 1,310,720 B │ 1,310,720 B │
+│ 32×128 B │ lock-free │  16,384×64 B  │  triple-buf │  triple-buf │  triple-buf │
+├──────────┼───────────┴───────────────┴─────────────┴─────────────┴─────────────┘
+│          │
+│          └────► ZOOM: CTRL 0x0000..0x0FFF (32 × 128 B CL · 0 false sharing) ───┐
+▼                                                                                ▼
+┌───────────────────────────┬──────────────┬─────────────────────┬───────────────┐
+│     CL0..CL12 (13 CL)     │  CL13..CL16  │  CL17..CL24 (8 CL)  │   CL25..CL31  │
+│          1,664 B          │ 4 CL · 512 B │   1,024 B · FNV-1a  │  7 CL · 896 B │
+│   core / planes / sched   │     ext      │      PMML..PMLP     │      free     │
+└───────────────────────────┴──────────────┴─────────────────────┴───────────────┘
+│                           │              │                     │               │
+0x000                     0x680          0x880                 0xC80        0x1000
+──────────────────────────────────────────────────────────────────────────────────
+SUM: 4,096 + 131,072 + 1,048,576 + 3 × 1,310,720 = 5,115,904 B · 0 B overlap
+══════════════════════════════════════════════════════════════════════════════════
+```
 
 Every inference epoch traverses the six-stage pipeline above: RLN admission and PQ-Onion framing feed systematic `GF(256)` transport, deterministic fixed-point inference executes across fused WebGPU megakernels, and `Fp61Ext2` SumCheck plus `LatticeFold+` commitments seal verifiable state inside the lock-free `SharedArrayBuffer`. The partition across `0x000000..0x4E1000` closes with zero byte overlap: `4,096 + 131,072 + 1,048,576 + 3 x 1,310,720 = 5,115,904` B (`1,249` pages of `4,096` B). Detailed bounds and live Brotli-11 budgets are archived under [06 · Reference Ledgers](#reference-ledgers).
 
@@ -162,13 +202,27 @@ bash scripts/run_full_audit.sh
 
 ## 05 · VERIFICATION & HARDWARE TESTBED
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/svg/blueprint_provers_dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/svg/blueprint_provers_light.svg">
-    <img src="assets/svg/blueprint_provers_dark.svg" alt="Seven-prover formal verification ledger with 132 of 132 machine-checked units" width="100%">
-  </picture>
-</p>
+```text
+══════════════════════════════════════════════════════════════════════════════════
+FIG 03 · FORMAL VERIFICATION LEDGER · 7 PROVERS         132/132 · 0 SORRY / ASSUME
+──────────────────────────────────────────────────────────────────────────────────
+PROVER & VERSION    0    5   10   15   20   25   30   35  VERIFIED RECEIPT
+────────────────────┼────┴────┴────┴────┴────┴────┴────┴──────────────────────────
+Lean 4 4.20.0       │███████████████████████████████░░░░  [31/31] 0 sorry
+Kani+CBMC 0.68/6.11 │███████████████████████░░░░░░░░░░░░  [23/23 · 98h · 0 assume]
+Verus+Z3 4.16.0     │█████████████████████░░░░░░░░░░░░░░  [21/21 · 441 items]
+Coq 8.16.1          │███████████████░░░░░░░░░░░░░░░░░░░░  [15/15] 0 Admitted
+ProVerif 2.05       │███████████████░░░░░░░░░░░░░░░░░░░░  [15/15] 0 falsified
+TLA+ TLC2           │███████████████░░░░░░░░░░░░░░░░░░░░  [15/15] 0 deadlocks
+Quint 0.35.0        │████████████░░░░░░░░░░░░░░░░░░░░░░░  [12/12 · invAll]
+────────────────────┴─────────────────────────────────────────────────────────────
+SCALE: 1 █ = 1 proof file (0..35 axis)                  TOTAL: 132/132 · 7 provers
+──────────────────────────────────────────────────────────────────────────────────
+DEFERRED SCOPE (excluded from 132-file machine-checked ledger):
+  EasyCrypt         [177L structural · opam pending]  (DualLpnPcgAndDpfInd.ec)
+  Physical Silicon  [Dudect 1M · 4-GPU · 2-VPS pending]
+══════════════════════════════════════════════════════════════════════════════════
+```
 
 Seven distinct formal verification tools cover `132/132` machine-checked units spanning Coq (`15` field, CRT, and protocol lemmas), Lean 4 (`31` Mathlib-free theorems), ProVerif (`15` Dolev-Yao secrecy and Sphinx unlinkability queries), TLA+ (`15` DAG-BFT and bisection models), Quint (`12` state-machine invariants), Verus+Z3 (`21` Rust proof files covering `441` verified items), and Kani+CBMC (`23` proof files across `17` crates with `98` harnesses and `0` `assume` calls), complemented by `1` structurally audited EasyCrypt game ([`DualLpnPcgAndDpfInd.ec`](specs/easycrypt/DualLpnPcgAndDpfInd.ec)).
 
