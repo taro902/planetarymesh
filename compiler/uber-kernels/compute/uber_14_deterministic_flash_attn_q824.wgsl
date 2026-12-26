@@ -69,6 +69,13 @@ fn s72_add(a: vec3<u32>, b: vec3<u32>) -> vec3<u32> {
     return vec3<u32>(b0, b1, b2);
 }
 
+fn s72_shr1(v: vec3<u32>) -> vec3<u32> {
+    let b0: u32 = (v.x >> 1u) | ((v.y & 1u) << 23u);
+    let b1: u32 = (v.y >> 1u) | ((v.z & 1u) << 23u);
+    let b2: u32 = v.z >> 1u;
+    return vec3<u32>(b0, b1, b2);
+}
+
 fn eval_exp2_nonpos_q824(u: i32) -> i32 {
     if (u >= 0i) {
         return EXP2_C0;
@@ -137,12 +144,22 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         num_acc = s72_add(num_acc, s72_from_i32(wv));
     }
 
-    let den_i32: i32 = bitcast<i32>(denom_acc.x | ((denom_acc.y & 0xFFu) << 24u));
-    let num_i32: i32 = bitcast<i32>(num_acc.x | ((num_acc.y & 0xFFu) << 24u));
-    if (den_i32 > 0i) {
-        let neg_n: bool = num_i32 < 0i;
-        let unum: u32 = abs_i32_to_u32(num_i32);
-        let uden: u32 = u32(den_i32);
+    let neg_n: bool = (num_acc.z & 0x00800000u) != 0u;
+    var unum72: vec3<u32> = num_acc;
+    if (neg_n) {
+        unum72 = s72_add(
+            vec3<u32>((~num_acc.x) & MASK24, (~num_acc.y) & MASK24, (~num_acc.z) & MASK24),
+            vec3<u32>(1u, 0u, 0u)
+        );
+    }
+    var uden72: vec3<u32> = denom_acc;
+    while (uden72.z != 0u || (uden72.y >> 7u) != 0u || unum72.z != 0u || (unum72.y >> 7u) != 0u) {
+        uden72 = s72_shr1(uden72);
+        unum72 = s72_shr1(unum72);
+    }
+    let uden: u32 = uden72.x | ((uden72.y & 0xFFu) << 24u);
+    let unum: u32 = unum72.x | ((unum72.y & 0xFFu) << 24u);
+    if (uden > 0u) {
         let q_hi: u32 = (unum / uden) << 24u;
         var r_cur: u32 = unum % uden;
         var q_lo: u32 = 0u;

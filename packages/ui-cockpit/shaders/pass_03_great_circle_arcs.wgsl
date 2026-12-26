@@ -145,7 +145,6 @@ fn vs_arc(
 
     let w0 = arc_world_point(a, b, t0, blend);
     let w1 = arc_world_point(a, b, t1, blend);
-    let p_cur = select(w0, w1, seg_off[corner] == 1u);
 
     let c0 = u.view_proj * vec4<f32>(w0, 1.0);
     let c1 = u.view_proj * vec4<f32>(w1, 1.0);

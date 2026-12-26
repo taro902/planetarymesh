@@ -134,7 +134,7 @@ fn main(
     k_shared[dim_idx] = k_rot;
     workgroupBarrier();
 
-    if (dim_idx < 8u) {
+    if (head_idx == 0u && dim_idx < 8u) {
         let app_phys: u32 = page_table[cfg.append_page_slot];
         let app_base: u32 = app_phys * 256u;
         let tok_slot: u32 = cfg.append_tok_slot & 15u;
