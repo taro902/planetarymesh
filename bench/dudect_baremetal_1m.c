@@ -5,7 +5,9 @@
 #include <stdlib.h>
 #include <time.h>
 
+#define DUDECT_WARMUP_SAMPLES 2000
 #define DUDECT_TOTAL_SAMPLES 1000000
+#define DUDECT_MEAS_SAMPLES (DUDECT_TOTAL_SAMPLES - DUDECT_WARMUP_SAMPLES)
 #define DUDECT_HALF_SAMPLES 500000
 #define DUDECT_T_THRESHOLD 4.5
 #define MLKEM_Q 3329
@@ -18,12 +20,12 @@ static inline uint64_t read_cycles(void) {
     uint32_t lo = 0;
     uint32_t hi = 0;
     uint32_t aux = 0;
-    __asm__ __volatile__("rdtscp" : "=a"(lo), "=d"(hi), "=c"(aux) :: "memory");
+    __asm__ __volatile__("lfence; rdtscp; lfence" : "=a"(lo), "=d"(hi), "=c"(aux) :: "memory");
     (void)aux;
     return ((uint64_t)hi << 32) | (uint64_t)lo;
 #elif defined(__aarch64__)
     uint64_t val = 0;
-    __asm__ __volatile__("isb; mrs %0, cntvct_el0" : "=r"(val) :: "memory");
+    __asm__ __volatile__("isb; mrs %0, cntvct_el0; isb" : "=r"(val) :: "memory");
     return val;
 #else
     struct timespec ts;
@@ -44,8 +46,9 @@ static inline int16_t ct_barrett_reduce(int16_t a) {
 
 static inline uint16_t ct_compress_10(int16_t a) {
     int16_t r = ct_barrett_reduce(a);
-    int16_t canon = (int16_t)(r + ((r >> 15) & MLKEM_Q));
-    uint64_t num = ((uint64_t)(uint16_t)canon << 11) + (uint64_t)MLKEM_Q;
+    uint16_t neg_mask = (uint16_t)(0u - ((uint16_t)r >> 15));
+    uint16_t canon = (uint16_t)((uint16_t)r + (neg_mask & (uint16_t)MLKEM_Q));
+    uint64_t num = ((uint64_t)canon << 11) + (uint64_t)MLKEM_Q;
     return (uint16_t)(((num * MLKEM_CT_MULT) >> 36) & 0x3FFULL);
 }
 
@@ -78,6 +81,12 @@ static uint64_t xorshift64(uint64_t *state) {
     x ^= x << 17;
     *state = x;
     return x;
+}
+
+static int cmp_u64(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a;
+    uint64_t y = *(const uint64_t *)b;
+    return (x > y) - (x < y);
 }
 
 typedef struct {
@@ -120,50 +129,81 @@ static uint32_t run_kernel_batch(const int16_t *poly, uint8_t gf_b) {
 
 int main(void) {
     uint64_t rng = 0x9E3779B97F4A7C15ULL;
-    int16_t fixed_poly[64];
-    int16_t rand_poly[64];
+    _Alignas(64) int16_t fixed_poly[64];
+    _Alignas(64) int16_t rand_poly[64];
+    _Alignas(64) int16_t work_poly[64];
     for (int i = 0; i < 64; i++) {
         fixed_poly[i] = 0;
+        rand_poly[i] = 0;
+        work_poly[i] = 0;
     }
 
-    WelfordStats cls0 = {0.0, 0.0, 0.0};
-    WelfordStats cls1 = {0.0, 0.0, 0.0};
+    uint64_t *dts = (uint64_t *)malloc((size_t)DUDECT_MEAS_SAMPLES * sizeof(uint64_t));
+    uint64_t *pooled = (uint64_t *)malloc((size_t)DUDECT_MEAS_SAMPLES * sizeof(uint64_t));
+    uint8_t *classes = (uint8_t *)malloc((size_t)DUDECT_MEAS_SAMPLES * sizeof(uint8_t));
+    if (!dts || !pooled || !classes) {
+        free(dts);
+        free(pooled);
+        free(classes);
+        return 2;
+    }
+
     volatile uint32_t sink = 0;
 
     for (int iter = 0; iter < DUDECT_TOTAL_SAMPLES; iter++) {
-        int cls = (int)(xorshift64(&rng) & 1ULL);
-        const int16_t *ptr = fixed_poly;
-        uint8_t gf_b = 0x01u;
-        if (cls == 1) {
-            for (int k = 0; k < 64; k++) {
-                rand_poly[k] = (int16_t)(xorshift64(&rng) & 0xFFFFu);
-            }
-            ptr = rand_poly;
-            gf_b = (uint8_t)((xorshift64(&rng) & 0xFEu) | 1u);
+        uint8_t cls = (uint8_t)(xorshift64(&rng) & 1ULL);
+        uint16_t mask = (uint16_t)(0u - (uint16_t)cls);
+        for (int k = 0; k < 64; k++) {
+            uint16_t rv = (uint16_t)(xorshift64(&rng) & 0xFFFFu);
+            rand_poly[k] = (int16_t)rv;
+            uint16_t fv = (uint16_t)fixed_poly[k];
+            work_poly[k] = (int16_t)((fv & (uint16_t)(~mask)) | (rv & mask));
         }
+        uint8_t rb = (uint8_t)((xorshift64(&rng) & 0xFEu) | 1u);
+        uint8_t m8 = (uint8_t)(0u - cls);
+        uint8_t gf_b = (uint8_t)((0x01u & (uint8_t)(~m8)) | (rb & m8));
+
         uint64_t t0 = read_cycles();
-        uint32_t res = run_kernel_batch(ptr, gf_b);
+        uint32_t res = run_kernel_batch(work_poly, gf_b);
         uint64_t t1 = read_cycles();
         sink ^= res;
 
-        uint64_t dt = t1 - t0;
-        if (iter >= 2000 && dt < 20000ULL) {
-            if (cls == 0) {
-                welford_push(&cls0, (double)dt);
+        if (iter >= DUDECT_WARMUP_SAMPLES) {
+            size_t idx = (size_t)(iter - DUDECT_WARMUP_SAMPLES);
+            dts[idx] = t1 - t0;
+            pooled[idx] = t1 - t0;
+            classes[idx] = cls;
+        }
+    }
+
+    qsort(pooled, (size_t)DUDECT_MEAS_SAMPLES, sizeof(uint64_t), cmp_u64);
+    uint64_t cutoff = pooled[((size_t)DUDECT_MEAS_SAMPLES * 95ULL) / 100ULL];
+
+    WelfordStats cls0 = {0.0, 0.0, 0.0};
+    WelfordStats cls1 = {0.0, 0.0, 0.0};
+    for (size_t i = 0; i < (size_t)DUDECT_MEAS_SAMPLES; i++) {
+        if (dts[i] <= cutoff) {
+            if (classes[i] == 0) {
+                welford_push(&cls0, (double)dts[i]);
             } else {
-                welford_push(&cls1, (double)dt);
+                welford_push(&cls1, (double)dts[i]);
             }
         }
     }
+
+    free(dts);
+    free(pooled);
+    free(classes);
 
     double t_stat = welch_t_value(&cls0, &cls1);
     double abs_t = fabs(t_stat);
     double sensitivity_cycles = 4.5 * sqrt((2.0 * 20.0 * 20.0) / (double)DUDECT_HALF_SAMPLES);
-    int passed = abs_t < DUDECT_T_THRESHOLD ? 1 : 0;
+    int passed = (cls0.n >= 100.0 && cls1.n >= 100.0 && abs_t < DUDECT_T_THRESHOLD) ? 1 : 0;
 
     printf(
-        "{\"samples\":%d,\"n0\":%.0f,\"n1\":%.0f,\"mean0\":%.3f,\"mean1\":%.3f,\"welch_t\":%.4f,\"abs_t\":%.4f,\"sensitivity_cycles\":%.3f,\"sink\":%u,\"pass\":%s}\n",
+        "{\"samples\":%d,\"cutoff_p95\":%llu,\"n0\":%.0f,\"n1\":%.0f,\"mean0\":%.3f,\"mean1\":%.3f,\"welch_t\":%.4f,\"abs_t\":%.4f,\"sensitivity_cycles\":%.3f,\"sink\":%u,\"pass\":%s}\n",
         DUDECT_TOTAL_SAMPLES,
+        (unsigned long long)cutoff,
         cls0.n,
         cls1.n,
         cls0.mean,

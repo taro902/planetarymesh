@@ -707,4 +707,73 @@ mod tests {
         assert!(changed_lt >= 120);
         Ok(())
     }
+
+    #[test]
+    fn adv_dpf64_correction_word_1bit_tamper_diverges() -> Result<(), MpcFssError> {
+        let seed0 = [0x1122_3344_5566_7788, 0x99AA_BBCC_DDEE_FF00];
+        let seed1 = [0x0102_0304_0506_0708, 0x090A_0B0C_0D0E_0F10];
+        let alpha = 0x0012_3456_789A_BCDEu64;
+        let beta = 0xCAFE_BABE_DEAD_BEEFu64;
+        let (k0, k1) = dpf64_gen(alpha, beta, seed0, seed1);
+
+        let mut bad_seed = k1;
+        bad_seed.cws[0].s_cw[0] ^= 1;
+        assert_ne!(dpf64_eval_ct(&k0, alpha)? ^ dpf64_eval_ct(&bad_seed, alpha)?, beta);
+
+        let mut bad_ctrl = k1;
+        bad_ctrl.cws[31].t_cw_l ^= 1;
+        bad_ctrl.cws[31].t_cw_r ^= 1;
+        assert_ne!(dpf64_eval_ct(&k0, alpha)? ^ dpf64_eval_ct(&bad_ctrl, alpha)?, beta);
+
+        let mut bad_final = k1;
+        bad_final.cw_final ^= 1;
+        assert_ne!(dpf64_eval_ct(&k0, alpha)? ^ dpf64_eval_ct(&bad_final, alpha)?, beta);
+        Ok(())
+    }
+
+    #[test]
+    fn adv_dcf64_correction_word_1bit_tamper_diverges() -> Result<(), MpcFssError> {
+        let seed0 = [0x2233_4455_6677_8899, 0xAABB_CCDD_EEFF_0011];
+        let seed1 = [0x1020_3040_5060_7080, 0x90A0_B0C0_D0E0_F001];
+        let alpha = 0x8000_0000_0000_1234u64;
+        let beta = 0x0F1E_2D3C_4B5A_6978u64;
+        let (k0, k1) = dcf64_gen(alpha, beta, seed0, seed1);
+        let probe_lt = alpha - 1;
+
+        let mut bad_v_0 = k0;
+        bad_v_0.cws[0].v_cw ^= 1;
+        let mut bad_v_1 = k1;
+        bad_v_1.cws[0].v_cw ^= 1;
+        let v0 = dcf64_eval_ct(&bad_v_0, probe_lt)? ^ dcf64_eval_ct(&k1, probe_lt)?;
+        let v1 = dcf64_eval_ct(&k0, probe_lt)? ^ dcf64_eval_ct(&bad_v_1, probe_lt)?;
+        assert!(v0 != beta || v1 != beta);
+
+        let mut bad_s_0 = k0;
+        bad_s_0.cws[31].s_cw[0] ^= 1;
+        let mut bad_s_1 = k1;
+        bad_s_1.cws[31].s_cw[0] ^= 1;
+        let s0 = dcf64_eval_ct(&bad_s_0, probe_lt)? ^ dcf64_eval_ct(&k1, probe_lt)?;
+        let s1 = dcf64_eval_ct(&k0, probe_lt)? ^ dcf64_eval_ct(&bad_s_1, probe_lt)?;
+        assert!(s0 != beta || s1 != beta);
+
+        let (k0_b, k1_b) = dcf64_gen(alpha, beta, seed0, seed1);
+        let mut bad_ctrl_0 = k0_b;
+        bad_ctrl_0.cws[63].t_cw_l ^= 1;
+        bad_ctrl_0.cws[63].t_cw_r ^= 1;
+        let mut bad_ctrl_1 = k1_b;
+        bad_ctrl_1.cws[63].t_cw_l ^= 1;
+        bad_ctrl_1.cws[63].t_cw_r ^= 1;
+        let d0 = dcf64_eval_ct(&bad_ctrl_0, alpha)? ^ dcf64_eval_ct(&k1_b, alpha)?;
+        let d1 = dcf64_eval_ct(&k0_b, alpha)? ^ dcf64_eval_ct(&bad_ctrl_1, alpha)?;
+        assert!(d0 != 0 || d1 != 0);
+
+        let mut bad_final_0 = k0;
+        bad_final_0.cw_final ^= 1;
+        let mut bad_final_1 = k1;
+        bad_final_1.cw_final ^= 1;
+        let f0 = dcf64_eval_ct(&bad_final_0, probe_lt)? ^ dcf64_eval_ct(&k1, probe_lt)?;
+        let f1 = dcf64_eval_ct(&k0, probe_lt)? ^ dcf64_eval_ct(&bad_final_1, probe_lt)?;
+        assert!(f0 != beta || f1 != beta);
+        Ok(())
+    }
 }

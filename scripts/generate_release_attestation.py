@@ -8,7 +8,6 @@ import sys
 import zipfile
 from pathlib import Path
 
-HASH_CHAR = chr(35)
 FIXED_ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 FROZEN_CI_SHA256 = {
     "rust-toolchain.toml": "949e61c40ca6afad135644bbba4e0b66fa8abaf460369d4b14ff146c4f26492c",

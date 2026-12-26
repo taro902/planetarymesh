@@ -75,12 +75,15 @@ pub const fn fp61_inv_ct(z: u64) -> u64 {
 pub const fn fp61_pow(base: u64, mut exp: u64) -> u64 {
     let mut acc: u64 = 1;
     let mut cur: u64 = fp61_reduce_ct(base);
-    while exp > 0 {
-        if (exp & 1) == 1 {
-            acc = fp61_mul_ct(acc, cur);
-        }
+    let mut i: u32 = 0;
+    while i < 64 {
+        let bit = exp & 1;
+        let mask = 0u64.wrapping_sub(bit);
+        let prod = fp61_mul_ct(acc, cur);
+        acc ^= (acc ^ prod) & mask;
         cur = fp61_mul_ct(cur, cur);
         exp >>= 1;
+        i += 1;
     }
     acc
 }
@@ -98,6 +101,7 @@ const _: () = {
     assert!(fp61_inv_ct(1) == 1);
     assert!(fp61_inv_ct(P61) == 0);
     assert!(fp61_mul_ct(2, fp61_inv_ct(2)) == 1);
+    assert!(fp61_mul_ct(P61 - 2, fp61_inv_ct(P61 - 2)) == 1);
     assert!(fp61_mul_ct(P61 - 1, fp61_inv_ct(P61 - 1)) == 1);
     assert!(fp61_mul_ct(0x1234_5678_9ABC_DEF0, fp61_inv_ct(0x1234_5678_9ABC_DEF0)) == 1);
 };
@@ -107,7 +111,7 @@ fn hash_to_fp61(domain: u32, data: &[u8]) -> u64 {
     let raw = u64::from_le_bytes([
         digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
     ]);
-    raw % P61
+    fp61_reduce_ct(raw)
 }
 
 pub fn rln_identity_commitment(a0: u64) -> Result<u64, RlnDhtError> {
@@ -278,13 +282,35 @@ mod tests {
     use crate::pq_kademlia_table::{KadPeerEntry, NodeId256};
 
     #[test]
+    fn verify_zk_rln_fp61_extremal_inv_and_branchless_pow() -> Result<(), RlnDhtError> {
+        assert_eq!(fp61_inv_ct(0), 0);
+        assert_eq!(fp61_inv(0), Err(RlnDhtError::ZeroDenominator));
+        assert_eq!(fp61_inv_ct(P61), 0);
+        assert_eq!(fp61_inv(P61), Err(RlnDhtError::ZeroDenominator));
+        assert_eq!(fp61_inv_ct(1), 1);
+        assert_eq!(fp61_inv(1)?, 1);
+        for &v in &[2u64, P61 - 2, P61 - 1] {
+            let inv_ct = fp61_inv_ct(v);
+            let inv_pow = fp61_pow(v, P61 - 2);
+            let inv_checked = fp61_inv(v)?;
+            assert_eq!(inv_ct, inv_pow);
+            assert_eq!(inv_ct, inv_checked);
+            assert_eq!(fp61_mul_ct(v, inv_ct), 1);
+        }
+        assert_eq!(fp61_pow(0, 0), 1);
+        assert_eq!(fp61_pow(0, P61 - 2), 0);
+        assert_eq!(fp61_pow(1, u64::MAX), 1);
+        Ok(())
+    }
+
+    #[test]
     fn verify_zk_rln_1signal_anonymity_and_2signal_deterministic_slashing() -> Result<(), RlnDhtError> {
         let local_id = NodeId256([0x10u8; 32]);
         let mut dht = PqKademliaTable::new(local_id);
         let mut verifier = RlnEpochVerifier::new();
 
-        let honest_a0: u64 = 0x0A1B_2C3D_4E5F_6071 % P61;
-        let spammer_a0: u64 = 0x1928_3746_5564_7382 % P61;
+        let honest_a0: u64 = fp61_reduce_ct(0x0A1B_2C3D_4E5F_6071);
+        let spammer_a0: u64 = fp61_reduce_ct(0x1928_3746_5564_7382);
 
         let honest_com = rln_identity_commitment(honest_a0)?;
         let spammer_com = rln_identity_commitment(spammer_a0)?;
@@ -315,6 +341,20 @@ mod tests {
         assert_eq!(sp_1.nullifier, sp_2.nullifier);
         assert_ne!(sp_1.x_signal, sp_2.x_signal);
 
+        let mut tampered_sp2 = sp_2;
+        tampered_sp2.y_share ^= 1;
+        assert_eq!(
+            recover_secret_from_double_signal(sp_1, tampered_sp2),
+            Err(RlnDhtError::CommitmentVerificationFailed)
+        );
+        let mut tampered_com = sp_1;
+        tampered_com.identity_commitment ^= 1;
+        assert_eq!(
+            recover_secret_from_double_signal(tampered_com, sp_2),
+            Err(RlnDhtError::CommitmentVerificationFailed)
+        );
+        assert!(!dht.is_slashed(spammer_com));
+
         assert_eq!(verifier.submit_signal(sp_1, &mut dht)?, RlnVerifyOutcome::AcceptedAnonymous);
         let outcome = verifier.submit_signal(sp_2, &mut dht)?;
         match outcome {
@@ -327,6 +367,7 @@ mod tests {
             }
         }
         assert!(dht.is_slashed(spammer_com));
+        assert!(!dht.is_slashed(honest_com));
         assert_eq!(dht.total_peers(), 1);
         assert!(dht.verify_bucket_invariants());
 

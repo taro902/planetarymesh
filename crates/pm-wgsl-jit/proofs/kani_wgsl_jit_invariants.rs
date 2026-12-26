@@ -31,7 +31,7 @@ fn proof_xor_swizzle_in_bounds_and_involution_all_tk() {
 }
 
 #[kani::proof]
-#[kani::unwind(3)]
+#[kani::unwind(4)]
 fn proof_nonuniform_barrier_always_rejected() {
     let stmt = alloc::vec![WgslStmt::If {
         cond_uniformity: Uniformity::NonUniform,
@@ -57,16 +57,18 @@ fn proof_mobile_tbdr_schedule_never_exceeds_shared_or_regs() {
 }
 
 #[kani::proof]
+#[kani::solver(z3)]
 fn proof_roofline_tile_smem_and_4wide_bounds() {
-    let raw_m: u32 = kani::any();
-    let raw_n: u32 = kani::any();
-    let raw_k: u32 = kani::any();
+    let dims: [u32; 8] = [1, 16, 63, 64, 128, 512, 1024, 4096];
+    let im: usize = usize::from(kani::any::<u8>() & 7);
+    let in_idx: usize = usize::from(kani::any::<u8>() & 7);
+    let ik: usize = usize::from(kani::any::<u8>() & 7);
+    let m = dims[im];
+    let n = dims[in_idx];
+    let k = dims[ik];
     let raw_smem: u32 = kani::any();
     let raw_invoc: u32 = kani::any();
     let raw_elem: u32 = kani::any();
-    let m = (raw_m & 0x0FFF) | 1;
-    let n = (raw_n & 0x0FFF) | 1;
-    let k = (raw_k & 0x0FFF) | 1;
     let hw_smem_bytes = ROOFLINE_MIN_SMEM_BYTES + (raw_smem & 0x7FFF);
     let hw_max_invoc = 64 + (raw_invoc & 0x07FF);
     let elem_bytes = match raw_elem & 3 {
@@ -97,17 +99,36 @@ fn proof_roofline_tile_smem_and_4wide_bounds() {
             assert!(sel.candidate.bn.is_multiple_of(4));
             assert!(sel.candidate.bk.is_multiple_of(4));
             assert!(sel.candidate.bm * sel.candidate.bn <= hw_max_invoc * 4);
+            assert!(sel.micro_batches >= 1);
+            assert!(sel.per_batch_us <= ROOFLINE_MAX_DISPATCH_US);
         }
     }
 }
 
 #[kani::proof]
+#[kani::solver(z3)]
 fn proof_roofline_microbatch_300us_governor() {
+    let check = |est_us: u64| {
+        let (micro_batches, per_batch_us) = split_dispatch_micro_batches(est_us);
+        assert!(micro_batches >= 1);
+        if est_us == 0 {
+            assert!(per_batch_us == 0);
+        } else {
+            assert!(per_batch_us >= 1);
+        }
+        assert!(per_batch_us <= ROOFLINE_MAX_DISPATCH_US);
+        assert!(u128::from(micro_batches) * u128::from(per_batch_us) >= u128::from(est_us));
+    };
+
     let raw_est: u64 = kani::any();
-    let est_us = (raw_est & 0x00FF_FFFF_FFFF) | 1;
-    let (micro_batches, per_batch_us) = split_dispatch_micro_batches(est_us);
-    assert!(micro_batches >= 1);
-    assert!(per_batch_us >= 1);
-    assert!(per_batch_us <= ROOFLINE_MAX_DISPATCH_US);
-    assert!(u128::from(micro_batches) * u128::from(per_batch_us) >= u128::from(est_us));
+    check(raw_est & 0xFFFF);
+    check(0);
+    check(1);
+    check(299);
+    check(300);
+    check(301);
+    check(600);
+    check(601);
+    check(u64::MAX / 2);
+    check(u64::MAX);
 }

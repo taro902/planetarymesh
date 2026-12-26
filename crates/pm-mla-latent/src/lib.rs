@@ -387,9 +387,8 @@ impl QuantizationErrorEnvelope {
         if mla_step <= 0 {
             return Err(MlaLatentError::InvalidStepScale);
         }
-        (mla_step as u64)
-            .checked_mul(2)
-            .ok_or(MlaLatentError::Overflow)
+        let step_u64 = u64::try_from(mla_step).map_err(|_| MlaLatentError::InvalidStepScale)?;
+        step_u64.checked_mul(2).ok_or(MlaLatentError::Overflow)
     }
 
     pub fn check_q2_scalar(x: i64, deq: i64, step_s: u64) -> Result<u64, MlaLatentError> {
@@ -401,7 +400,7 @@ impl QuantizationErrorEnvelope {
         if twice_diff > u128::from(step_s) {
             return Err(MlaLatentError::QuantizationErrorExceeded);
         }
-        Ok(abs_diff as u64)
+        u64::try_from(abs_diff).map_err(|_| MlaLatentError::QuantizationErrorExceeded)
     }
 
     pub fn check_q2_slice(orig: &[i64], deq: &[i64], step_s: u64) -> Result<u64, MlaLatentError> {

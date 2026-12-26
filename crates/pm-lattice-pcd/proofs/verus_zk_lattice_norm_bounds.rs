@@ -157,6 +157,7 @@ pub fn fp61_reduce_branchless(x: u64) -> (res: u64)
     let lo0: u64 = x & 0x1FFF_FFFF_FFFF_FFFFu64;
     let hi0: u64 = x >> 61u64;
     let s1: u64 = lo0 + hi0;
+    assert(s1 <= 0x2000_0000_0000_0006u64);
 
     proof {
         lemma_fp61_mask_and_shr61(s1);
@@ -165,21 +166,54 @@ pub fn fp61_reduce_branchless(x: u64) -> (res: u64)
     let lo1: u64 = s1 & 0x1FFF_FFFF_FFFF_FFFFu64;
     let hi1: u64 = s1 >> 61u64;
     let s2: u64 = lo1 + hi1;
+    proof {
+        if s1 < 0x2000_0000_0000_0000u64 {
+            assert(
+                s1 < 0x2000_0000_0000_0000u64
+                    ==> ((s1 & 0x1FFF_FFFF_FFFF_FFFFu64) == s1 && (s1 >> 61u64) == 0u64)
+            ) by (bit_vector);
+            assert(lo1 == s1);
+            assert(hi1 == 0u64);
+            assert(s2 == s1);
+            assert(s2 <= 0x1FFF_FFFF_FFFF_FFFFu64);
+        } else {
+            assert(
+                (s1 >= 0x2000_0000_0000_0000u64 && s1 <= 0x2000_0000_0000_0006u64)
+                    ==> ((s1 & 0x1FFF_FFFF_FFFF_FFFFu64) <= 6u64 && (s1 >> 61u64) == 1u64)
+            ) by (bit_vector);
+            assert(lo1 <= 6u64);
+            assert(hi1 == 1u64);
+            assert(s2 <= 7u64);
+            assert(s2 <= 0x1FFF_FFFF_FFFF_FFFFu64);
+        }
+    }
     assert(s2 <= 0x1FFF_FFFF_FFFF_FFFFu64);
     assert((s2 as nat) % fp61_prime_spec() == (x as nat) % fp61_prime_spec());
 
     let s2_inc: u64 = s2 + 1u64;
     proof {
         lemma_fp61_mask_and_shr61(s2_inc);
+        assert(s2_inc <= 0x2000_0000_0000_0000u64 ==> (s2_inc >> 61u64) <= 1u64) by (bit_vector);
+        assert(s2_inc == 0x2000_0000_0000_0000u64 ==> (s2_inc >> 61u64) == 1u64) by (bit_vector);
+        assert(s2_inc < 0x2000_0000_0000_0000u64 ==> (s2_inc >> 61u64) == 0u64) by (bit_vector);
     }
     let carry: u64 = s2_inc >> 61u64;
     assert(carry <= 1u64);
     let s2_adj: u64 = s2 + carry;
     proof {
         lemma_fp61_mask_and_shr61(s2_adj);
+        assert(
+            s2_adj == 0x2000_0000_0000_0000u64
+                ==> (s2_adj & 0x1FFF_FFFF_FFFF_FFFFu64) == 0u64
+        ) by (bit_vector);
+        assert(
+            s2_adj < 0x2000_0000_0000_0000u64
+                ==> (s2_adj & 0x1FFF_FFFF_FFFF_FFFFu64) == s2_adj
+        ) by (bit_vector);
     }
     let res: u64 = s2_adj & 0x1FFF_FFFF_FFFF_FFFFu64;
     if s2 == 0x1FFF_FFFF_FFFF_FFFFu64 {
+        assert(s2_inc == 0x2000_0000_0000_0000u64);
         assert(carry == 1u64);
         assert(s2_adj == 0x2000_0000_0000_0000u64);
         assert(res == 0u64);

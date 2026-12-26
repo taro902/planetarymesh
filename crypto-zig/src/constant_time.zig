@@ -1,30 +1,67 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub inline fn valueBarrierU8(x: u8) u8 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u8 = undefined;
     @as(*volatile u8, &tmp).* = x;
     return @as(*const volatile u8, &tmp).*;
 }
 
 pub inline fn valueBarrierU16(x: u16) u16 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u16 = undefined;
     @as(*volatile u16, &tmp).* = x;
     return @as(*const volatile u16, &tmp).*;
 }
 
+pub inline fn valueBarrierI16(x: i16) i16 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
+    var tmp: i16 = undefined;
+    @as(*volatile i16, &tmp).* = x;
+    return @as(*const volatile i16, &tmp).*;
+}
+
 pub inline fn valueBarrierU32(x: u32) u32 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u32 = undefined;
     @as(*volatile u32, &tmp).* = x;
     return @as(*const volatile u32, &tmp).*;
 }
 
 pub inline fn valueBarrierU64(x: u64) u64 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u64 = undefined;
     @as(*volatile u64, &tmp).* = x;
     return @as(*const volatile u64, &tmp).*;
 }
 
 pub inline fn valueBarrierUsize(x: usize) usize {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: usize = undefined;
     @as(*volatile usize, &tmp).* = x;
     return @as(*const volatile usize, &tmp).*;
@@ -44,70 +81,70 @@ pub inline fn maskFromBitU64(bit: u64) u64 {
 
 pub inline fn ctIsNonZeroU8(x: u8) u8 {
     const v = @as(u32, x);
-    return @intCast(((v | (0 -% v)) >> 31) & 1);
+    return valueBarrierU8(@intCast(((v | (0 -% v)) >> 31) & 1));
 }
 
 pub inline fn ctIsZeroU8(x: u8) u8 {
-    return 1 ^ ctIsNonZeroU8(x);
+    return valueBarrierU8(1 ^ ctIsNonZeroU8(x));
 }
 
 pub inline fn ctIsNonZeroU32(x: u32) u32 {
-    return ((x | (0 -% x)) >> 31) & 1;
+    return valueBarrierU32(((x | (0 -% x)) >> 31) & 1);
 }
 
 pub inline fn ctIsZeroU32(x: u32) u32 {
-    return 1 ^ ctIsNonZeroU32(x);
+    return valueBarrierU32(1 ^ ctIsNonZeroU32(x));
 }
 
 pub inline fn ctIsNonZeroU64(x: u64) u64 {
-    return ((x | (0 -% x)) >> 63) & 1;
+    return valueBarrierU64(((x | (0 -% x)) >> 63) & 1);
 }
 
 pub inline fn ctIsZeroU64(x: u64) u64 {
-    return 1 ^ ctIsNonZeroU64(x);
+    return valueBarrierU64(1 ^ ctIsNonZeroU64(x));
 }
 
 pub inline fn ctEqU8(a: u8, b: u8) u8 {
-    return ctIsZeroU8(a ^ b);
+    return valueBarrierU8(ctIsZeroU8(a ^ b));
 }
 
 pub inline fn ctEqU32(a: u32, b: u32) u32 {
-    return ctIsZeroU32(a ^ b);
+    return valueBarrierU32(ctIsZeroU32(a ^ b));
 }
 
 pub inline fn ctEqU64(a: u64, b: u64) u64 {
-    return ctIsZeroU64(a ^ b);
+    return valueBarrierU64(ctIsZeroU64(a ^ b));
 }
 
 pub inline fn ctEqUsize(a: usize, b: usize) u8 {
     const x: usize = a ^ b;
     const shift: std.math.Log2Int(usize) = @intCast(@bitSizeOf(usize) - 1);
     const nz: usize = ((x | (0 -% x)) >> shift) & 1;
-    return @intCast(1 ^ nz);
+    return valueBarrierU8(@intCast(1 ^ nz));
 }
 
 pub inline fn ctLtU32(a: u32, b: u32) u32 {
-    return ((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 31) & 1;
+    return valueBarrierU32(((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 31) & 1);
 }
 
 pub inline fn ctGtU32(a: u32, b: u32) u32 {
-    return ctLtU32(b, a);
+    return valueBarrierU32(ctLtU32(b, a));
 }
 
 pub inline fn ctGeU32(a: u32, b: u32) u32 {
-    return 1 ^ ctLtU32(a, b);
+    return valueBarrierU32(1 ^ ctLtU32(a, b));
 }
 
 pub inline fn ctLtU64(a: u64, b: u64) u64 {
-    return ((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 63) & 1;
+    return valueBarrierU64(((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 63) & 1);
 }
 
 pub inline fn ctGtU64(a: u64, b: u64) u64 {
-    return ctLtU64(b, a);
+    return valueBarrierU64(ctLtU64(b, a));
 }
 
 pub inline fn ctGeU64(a: u64, b: u64) u64 {
-    return 1 ^ ctLtU64(a, b);
+    return valueBarrierU64(1 ^ ctLtU64(a, b));
 }
 
 pub inline fn ctSelectU8(cond_bit: u8, if_true: u8, if_false: u8) u8 {
@@ -215,7 +252,12 @@ pub fn secureZeroU64(buf: []u64) void {
 }
 
 pub export fn pm_ct_equal(a: [*]const u8, b: [*]const u8, len: usize) u32 {
-    return if (ctEqualSlices(a[0..len], b[0..len])) 1 else 0;
+    var diff: u8 = 0;
+    var i: usize = 0;
+    while (i < len) : (i += 1) {
+        diff |= valueBarrierU8(a[i] ^ b[i]);
+    }
+    return @as(u32, ctIsZeroU8(valueBarrierU8(diff)));
 }
 
 pub export fn pm_ct_zeroize(ptr: [*]u8, len: usize) void {

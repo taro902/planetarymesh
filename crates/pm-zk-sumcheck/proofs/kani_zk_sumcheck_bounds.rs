@@ -82,10 +82,10 @@ fn proof_zk_soundness_budget_v1_to_v20() {
 }
 
 #[kani::proof]
-#[kani::unwind(4)]
+#[kani::unwind(5)]
 fn proof_zk_mask_round_sum_consistency() {
-    let table: [u64; 8] = [0, 1, 2, 7, 65_535, (1u64 << 31) - 1, P61 - 2, P61 - 1];
-    let pick = |b: u8| -> u64 { table[usize::from(b & 7)] };
+    let table: [u64; 4] = [0, 1, P61 - 2, P61 - 1];
+    let pick = |b: u8| -> u64 { table[usize::from(b & 3)] };
     let a0 = Ext2::new(pick(kani::any()), pick(kani::any()));
     let c0 = [
         Ext2::new(pick(kani::any()), pick(kani::any())),

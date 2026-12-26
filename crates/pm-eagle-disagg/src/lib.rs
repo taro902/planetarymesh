@@ -384,7 +384,14 @@ impl QuantizationErrorEnvelope {
         if q >= (1u128 << 63) {
             return Err(EagleDisaggError::ArithmeticOverflow);
         }
-        let signed = if negative { -(q as i64) } else { q as i64 };
+        let q_i64 = i64::try_from(q).map_err(|_| EagleDisaggError::ArithmeticOverflow)?;
+        let signed = if negative {
+            q_i64
+                .checked_neg()
+                .ok_or(EagleDisaggError::ArithmeticOverflow)?
+        } else {
+            q_i64
+        };
         Ok((signed, shift))
     }
 }

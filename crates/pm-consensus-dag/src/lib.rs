@@ -279,7 +279,9 @@ pub fn blake3_hash_domain_bytes(domain_tag: u32, data: &[u8]) -> [u8; 32] {
         if chunk_idx + 1 == total_chunks {
             flags |= 2 | 8;
         }
-        cv = blake3_compress_cv(cv, words, chunk_idx as u32, slice.len() as u32, flags);
+        let counter_lo = u32::try_from(chunk_idx).unwrap_or(u32::MAX);
+        let block_len = u32::try_from(slice.len()).unwrap_or(64);
+        cv = blake3_compress_cv(cv, words, counter_lo, block_len, flags);
     }
     let mut out = [0u8; 32];
     for (i, w) in cv.iter().enumerate() {

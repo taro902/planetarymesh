@@ -32,7 +32,7 @@ module rln_slashing_and_fec_bounds {
 
   pure def isqrtApprox(n: int): int =
     if (n <= 0) 0
-    else 0.to(20).fold(n / 2 + 1, (acc, idx) => if (idx >= 0) isqrtStep(n, acc) else acc)
+    else 0.to(24).fold(n / 2 + 1, (acc, _) => isqrtStep(n, acc))
 
   pure def stationaryBadBps(gb: int, bg: int): int =
     (gb * GE_BPS_SCALE) / (gb + bg)
@@ -158,7 +158,10 @@ module rln_slashing_and_fec_bounds {
     prevQuarantined.subseteq(quarantined)
 
   val fecParityInBounds: bool =
-    4 <= parity and parity <= 64 and 0 <= pGbBps and pGbBps <= GE_BPS_SCALE and GE_MIN_P_BG_BPS <= pBgBps and pBgBps <= GE_BPS_SCALE
+    4 <= parity and parity <= 64
+      and 0 <= pGbBps and pGbBps <= GE_BPS_SCALE
+      and GE_MIN_P_BG_BPS <= pBgBps and pBgBps <= GE_BPS_SCALE
+      and parity == parityForRates(pGbBps, pBgBps)
 
   val invAll: bool =
     noFalseSlashing and quarantineMonotonic and fecParityInBounds

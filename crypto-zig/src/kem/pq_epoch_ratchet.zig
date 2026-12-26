@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const mlkem = @import("ml_kem_768_fips203.zig");
 
 pub const EPOCH_LEN: usize = 8;
@@ -82,6 +83,11 @@ inline fn rotl64(x: u64, s: u6) u64 {
 }
 
 inline fn valueBarrierU8(x: u8) u8 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u8 = undefined;
     @as(*volatile u8, &tmp).* = x;
     return @as(*const volatile u8, &tmp).*;
@@ -244,7 +250,7 @@ fn ctEqual8(a: *const [HEADER_BIND_TAG_LEN]u8, b: *const [HEADER_BIND_TAG_LEN]u8
     }
     const v: u32 = @as(u32, valueBarrierU8(diff));
     const is_zero: u32 = 1 ^ (((v | (@as(u32, 0) -% v)) >> 31) & 1);
-    return @intCast(is_zero);
+    return valueBarrierU8(@intCast(is_zero));
 }
 
 fn computeNextTranscript(
@@ -422,11 +428,11 @@ pub export fn pm_zig_pq_ratchet_advance_recv(
     computeRatchetKdf(&state.chain_key, &ss_ct, &next_tr, &next_chain, &epoch_key);
     computeHeaderBindTag(&epoch_key, &next_tr, &expected_tag);
 
-    const tag_ok: u8 = ctEqual8(&rx_tag, &expected_tag);
+    const tag_ok: u8 = valueBarrierU8(ctEqual8(&rx_tag, &expected_tag));
     copyBytes(aead_key_out, &epoch_key);
 
-    const keep_mask: u8 = @as(u8, 0) -% tag_ok;
-    const old_mask: u8 = ~keep_mask;
+    const keep_mask: u8 = valueBarrierU8(@as(u8, 0) -% tag_ok);
+    const old_mask: u8 = valueBarrierU8(~keep_mask);
     var ki: usize = 0;
     while (ki < KEY_LEN) : (ki += 1) {
         const merged_c: u8 = (next_chain[ki] & keep_mask) | (state.chain_key[ki] & old_mask);

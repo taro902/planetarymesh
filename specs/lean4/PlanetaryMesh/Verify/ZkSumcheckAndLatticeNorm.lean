@@ -23,6 +23,10 @@ theorem zk_mask_add_mod_p61 (p0 p1 g0 g1 rho : Nat) :
               rw [(Nat.add_assoc p0 p1 (rho * g0 + rho * g1)).symm]
   rw [h]
 
+theorem zk_mask_scale_mod_p61 (c p g rho : Nat) :
+    (c * (p + rho * g)) % p61 = (c * p + rho * (c * g)) % p61 := by
+  rw [Nat.mul_add c p (rho * g), Nat.mul_left_comm c rho g]
+
 theorem zk_soundness_budget_v20 : (1 + 3 * 20) * (2 ^ 100) < p61 * p61 := by
   let h61Lt64 : 1 + 3 * 20 < 2 ^ 6 := by decide
   let hPos : 0 < 2 ^ 100 := Nat.pow_pos (by decide : 0 < 2)
@@ -34,9 +38,7 @@ theorem zk_soundness_budget_v20 : (1 + 3 * 20) * (2 ^ 100) < p61 * p61 := by
       (2 ^ 6) * (2 ^ 100) = 2 ^ (6 + 100) := (Nat.pow_add 2 6 100).symm
       _ = 2 ^ (53 + 53) := by rw [hExp]
       _ = (2 ^ 53) * (2 ^ 53) := Nat.pow_add 2 53 53
-  let h53Le : 2 ^ 53 <= p61 := by
-    unfold p61
-    omega
+  let h53Le : 2 ^ 53 <= p61 := by decide
   let hSqLe : (2 ^ 53) * (2 ^ 53) <= p61 * p61 :=
     Nat.mul_le_mul h53Le h53Le
   rw [h106] at hLhsLt
@@ -44,7 +46,6 @@ theorem zk_soundness_budget_v20 : (1 + 3 * 20) * (2 ^ 100) < p61 * p61 := by
 
 theorem zk_soundness_budget_all_v (v : Nat) (hLo : 1 <= v) (hHi : v <= 20) :
     (1 + 3 * v) * (2 ^ 100) < p61 * p61 := by
-  let _hPos : 4 <= 1 + 3 * v := by omega
   let hCap : 1 + 3 * v <= 1 + 3 * 20 := by omega
   let hMul : (1 + 3 * v) * (2 ^ 100) <= (1 + 3 * 20) * (2 ^ 100) :=
     Nat.mul_le_mul_right (2 ^ 100) hCap
@@ -74,7 +75,7 @@ theorem pow2_mul_inv2_pow_mod_p61 (k : Nat) :
                   rw [(Nat.mul_assoc (2 ^ n) (inv2M61 ^ n) (2 * inv2M61)).symm]
       rw [Nat.pow_succ 2 n, Nat.pow_succ inv2M61 n, hRearr]
       rw [Nat.mul_mod, ih, two_mul_inv2_mod_p61, Nat.one_mul]
-      exact Nat.mod_eq_of_lt (by unfold p61; omega)
+      exact Nat.mod_eq_of_lt (by decide)
 
 theorem pow2_mod_p61_ne_zero (k : Nat) : Not ((2 ^ k) % p61 = 0) := by
   intro hZero
@@ -107,6 +108,7 @@ theorem pow2_coprime_p61 (k : Nat) : Nat.gcd (2 ^ k) p61 = 1 := by
           let hStep : d * (b * q + 1) <= d * (a * inv2M61 ^ k) :=
             Nat.mul_le_mul_left d hLt
           rw [Nat.mul_add d (b * q) 1, Nat.mul_one d, hDivMod.symm] at hStep
+          let hLe1 : d <= 1 := Nat.le_of_add_le_add_left hStep
           cases d with
           | zero =>
               rw [Nat.zero_mul, Nat.zero_mul] at hDivMod
@@ -145,13 +147,12 @@ theorem depth_norm_always_reset (d : Nat) : levelNormBound d = balancedDigitMax 
   | zero =>
       rfl
   | succ n ih =>
-      unfold levelNormBound
+      dsimp only [levelNormBound]
       rw [ih]
       decide
 
 theorem depth5_norm_reset_bounded (d : Nat) (hd : d <= 5) :
     And (levelNormBound d = balancedDigitMax) (levelNormBound d < hardNormCap) := by
-  let _hLe : d <= 5 := hd
   let hEq : levelNormBound d = balancedDigitMax := depth_norm_always_reset d
   rw [hEq]
   exact And.intro rfl (by decide)
@@ -168,23 +169,20 @@ def balancedDigit (d : Nat) : Int :=
 def balancedCarry (d : Nat) : Int :=
   if d < 8 then 0 else 1
 
+theorem balanced_digit_in_neg8_to_7 (d : Nat) (hd : d < 16) :
+    And (-8 <= balancedDigit d) (balancedDigit d <= 7) := by
+  unfold balancedDigit
+  split <;> (try split) <;> exact And.intro (by omega) (by omega)
+
 theorem balanced_digit_abs_le_8 (d : Nat) (hd : d < 16) :
     And (-8 <= balancedDigit d) (balancedDigit d <= 8) := by
   unfold balancedDigit
-  split
-  next h => exact And.intro (by omega) (by omega)
-  next h => exact And.intro (by omega) (by omega)
+  split <;> (try split) <;> exact And.intro (by omega) (by omega)
 
 theorem balanced_digit_eq_sub_carry (d : Nat) :
     balancedDigit d = (d : Int) - 16 * balancedCarry d := by
   unfold balancedDigit balancedCarry
-  split
-  next h =>
-    rw [if_pos h]
-    omega
-  next h =>
-    rw [if_neg h]
-    omega
+  split <;> (try split) <;> omega
 
 theorem balanced_base16_4digit_recompose (d0 d1 d2 d3 : Nat) :
     recomposeBalanced4 (balancedDigit d0) (balancedDigit d1)

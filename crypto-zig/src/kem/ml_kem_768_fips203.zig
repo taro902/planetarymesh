@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 
 pub const Q: i16 = 3329;
 pub const N: usize = 256;
@@ -78,23 +79,50 @@ const KECCAK_PILN: [24]usize = .{
 const Poly = [N]i16;
 const PolyVec = [K]Poly;
 
+inline fn valueBarrierU8(x: u8) u8 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
+    var tmp: u8 = undefined;
+    @as(*volatile u8, &tmp).* = x;
+    return @as(*const volatile u8, &tmp).*;
+}
+
+inline fn valueBarrierI16(x: i16) i16 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
+    var tmp: i16 = undefined;
+    @as(*volatile i16, &tmp).* = x;
+    return @as(*const volatile i16, &tmp).*;
+}
+
 inline fn valueBarrierU32(x: u32) u32 {
+    if (comptime builtin.cpu.arch == .x86_64 or builtin.cpu.arch == .aarch64) {
+        var v = x;
+        asm volatile ("" : [out] "+r" (v) : : .{ .memory = true });
+        return v;
+    }
     var tmp: u32 = undefined;
     @as(*volatile u32, &tmp).* = x;
     return @as(*const volatile u32, &tmp).*;
 }
 
 inline fn ctLtU32(a: u32, b: u32) u32 {
-    return ((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 31) & 1;
+    return valueBarrierU32(((a ^ ((a ^ b) | ((a -% b) ^ b))) >> 31) & 1);
 }
 
 inline fn ctGeU32(a: u32, b: u32) u32 {
-    return 1 ^ ctLtU32(a, b);
+    return valueBarrierU32(1 ^ ctLtU32(a, b));
 }
 
 inline fn ctIsZeroU8(x: u8) u8 {
     const v: u32 = @as(u32, x);
-    return @intCast(1 ^ (((v | (0 -% v)) >> 31) & 1));
+    return valueBarrierU8(@intCast(1 ^ (((v | (0 -% v)) >> 31) & 1)));
 }
 
 fn ctEqualFixed(comptime len: usize, a: *const [len]u8, b: *const [len]u8) bool {
@@ -168,9 +196,12 @@ fn loadLe32(src: []const u8) u32 {
 }
 
 fn keccakF1600(st: *[25]u64) void {
+    var bc: [5]u64 = undefined;
+    defer secureZeroU64(&bc);
+    var cur: u64 = 0;
+    defer @as(*volatile u64, &cur).* = 0;
     var round_idx: usize = 0;
     while (round_idx < 24) : (round_idx += 1) {
-        var bc: [5]u64 = undefined;
         var col: usize = 0;
         while (col < 5) : (col += 1) {
             bc[col] = st[col] ^ st[col + 5] ^ st[col + 10] ^ st[col + 15] ^ st[col + 20];
@@ -183,7 +214,7 @@ fn keccakF1600(st: *[25]u64) void {
                 st[row_off + col] ^= t_val;
             }
         }
-        var cur: u64 = st[1];
+        cur = st[1];
         var step: usize = 0;
         while (step < 24) : (step += 1) {
             const dst_lane: usize = KECCAK_PILN[step];
@@ -284,7 +315,7 @@ inline fn fqmul(a: i16, b: i16) i16 {
 
 inline fn csubq(a: i16) u16 {
     const r: i16 = barrettReduce(a);
-    const mask: i16 = r >> 15;
+    const mask: i16 = valueBarrierI16(r >> 15);
     const canon: i16 = r + (mask & Q);
     return @intCast(canon);
 }
@@ -599,6 +630,7 @@ fn pkeEncryptCore(
     samplePolyCbd2(coins, @intCast(2 * K), &e2);
 
     var u_vec: PolyVec = undefined;
+    defer secureZeroPolyVec(&u_vec);
     p = 0;
     while (p < K) : (p += 1) {
         var row_at: PolyVec = undefined;
@@ -607,12 +639,14 @@ fn pkeEncryptCore(
             sampleNtt(rho, @intCast(p), @intCast(col), &row_at[col]);
         }
         var acc: Poly = undefined;
+        defer secureZeroI16(&acc);
         polyVecBasemulAcc(&acc, &row_at, &r_hat);
         polyInvNtt(&acc);
         polyAdd(&u_vec[p], &acc, &e1[p]);
     }
 
     var v_poly: Poly = undefined;
+    defer secureZeroI16(&v_poly);
     polyVecBasemulAcc(&v_poly, t_hat, &r_hat);
     polyInvNtt(&v_poly);
     polyAdd(&v_poly, &v_poly, &e2);
@@ -875,10 +909,10 @@ pub fn decaps(
     while (ci < CT_BYTES) : (ci += 1) {
         diff |= ct[ci] ^ ct_prime[ci];
     }
-    const diff_u32: u32 = @as(u32, diff);
-    const mask_u32: u32 = @as(u32, 0) -% ((diff_u32 | (@as(u32, 0) -% diff_u32)) >> 31);
-    const mask: u8 = @truncate(mask_u32);
-    const inv_mask: u8 = ~mask;
+    const diff_u32: u32 = valueBarrierU32(@as(u32, diff));
+    const mask_u32: u32 = valueBarrierU32(@as(u32, 0) -% ((diff_u32 | (@as(u32, 0) -% diff_u32)) >> 31));
+    const mask: u8 = valueBarrierU8(@truncate(mask_u32));
+    const inv_mask: u8 = valueBarrierU8(~mask);
 
     i = 0;
     while (i < SS_BYTES) : (i += 1) {
@@ -981,10 +1015,10 @@ pub fn decapsChecked(dk: *const [DK_LEN]u8, ct: *const [CT_LEN]u8) MlKemError![S
     while (ci < CT_BYTES) : (ci += 1) {
         diff |= ct[ci] ^ ct_prime[ci];
     }
-    const diff_u32: u32 = @as(u32, diff);
-    const mask_u32: u32 = @as(u32, 0) -% ((diff_u32 | (@as(u32, 0) -% diff_u32)) >> 31);
-    const mask: u8 = @truncate(mask_u32);
-    const inv_mask: u8 = ~mask;
+    const diff_u32: u32 = valueBarrierU32(@as(u32, diff));
+    const mask_u32: u32 = valueBarrierU32(@as(u32, 0) -% ((diff_u32 | (@as(u32, 0) -% diff_u32)) >> 31));
+    const mask: u8 = valueBarrierU8(@truncate(mask_u32));
+    const inv_mask: u8 = valueBarrierU8(~mask);
 
     var ss_out: [SS_LEN]u8 = undefined;
     i = 0;

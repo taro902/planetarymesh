@@ -59,6 +59,7 @@ int runStandaloneBackendMode(mlir::DialectRegistry &registry) {
   pm.addPass(mlir::pmgir::createMinamiOzakiIterativeLoweringPass());
   pm.addPass(mlir::pmgir::createBlockedEllpackSparsePass());
   pm.addPass(mlir::pmgir::createWavefrontBvhCompactionPass());
+  pm.addPass(mlir::pmgir::createAffineDependenceValidatorPass());
 
   if (mlir::failed(pm.run(*moduleRef))) {
     llvm::errs() << "PM-GIR pass pipeline failed\n";
@@ -96,6 +97,7 @@ int main(int argc, char **argv) {
   mlir::DialectRegistry registry;
   registry.insert<mlir::pmgir::PmGirDialect>();
   mlir::pmgir::registerPmGirPasses();
+  mlir::pmgir::registerAffineDependenceValidatorPasses();
 
   bool wantsStandalone = false;
   for (int i = 1; i < argc; ++i) {

@@ -253,10 +253,11 @@ def ge_parity_py(p_gb_bps: int, p_bg_bps: int) -> int:
     pbg = max(500, min(10000, p_bg_bps))
     denom = pgb + pbg
     pi_b = (pgb * 10000) // denom
-    mean_loss = (64 * pi_b + 9999) // 10000
-    var_scaled = 64 * pi_b * (10000 - pi_b)
-    std_loss = (math.isqrt(var_scaled) + 9999) // 10000
-    raw = mean_loss + 4 * std_loss
+    mean_scaled = 64 * pi_b
+    burst_num = 20000 - denom
+    var_scaled = (64 * pi_b * (10000 - pi_b) * burst_num) // denom
+    total_scaled = mean_scaled + 4 * math.isqrt(var_scaled)
+    raw = (total_scaled + 9999) // 10000
     return max(4, min(64, raw))
 
 
@@ -276,9 +277,13 @@ def check_balanced_base16_and_ge_fec() -> None:
             raise AssertionError(f"Balanced base-16 mismatch: {rec} != {val}")
     if ge_parity_py(0, 5000) != 4:
         raise AssertionError("Gilbert-Elliott clean parity != 4")
+    if ge_parity_py(500, 4500) != 24:
+        raise AssertionError(f"Gilbert-Elliott moderate parity mismatch: {ge_parity_py(500, 4500)}")
     r_burst = ge_parity_py(300, 700)
-    if not (36 <= r_burst <= 64):
-        raise AssertionError(f"Gilbert-Elliott burst parity out of [36,64]: {r_burst}")
+    if r_burst != 64 or not (36 <= r_burst <= 64):
+        raise AssertionError(f"Gilbert-Elliott burst parity mismatch: {r_burst}")
+    if ge_parity_py(3000, 7000) != 34:
+        raise AssertionError(f"Gilbert-Elliott severe parity mismatch: {ge_parity_py(3000, 7000)}")
 
 
 def check_pq_ratchet_domain_sep() -> None:

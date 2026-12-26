@@ -20,15 +20,16 @@ zig build \
 popd >/dev/null
 
 export PM_CRYPTO_LIB_DIR="${ROOT_DIR}/crypto-zig/zig-out/lib"
-export RUSTFLAGS="-C target-feature=${WASM_FEATURES} -C lto=thin -C opt-level=z -C panic=abort -C codegen-units=1"
+export RUSTFLAGS="-C target-feature=${WASM_FEATURES} -C link-arg=--shared-memory -C link-arg=--import-memory -C link-arg=--max-memory=2147483648 -C link-arg=--export-table -C link-arg=--no-entry -C lto=thin -C opt-level=z -C panic=abort -C codegen-units=1"
 
 cargo +nightly-2026-10-01 build \
   --manifest-path "${ROOT_DIR}/Cargo.toml" \
   -p pm-wasm-entry \
   --target wasm32-unknown-unknown \
-  --release
+  --profile wasm-release \
+  -Z build-std=core,alloc,panic_abort
 
-RAW_WASM="${ROOT_DIR}/target/wasm32-unknown-unknown/release/pm_wasm_entry.wasm"
+RAW_WASM="${ROOT_DIR}/target/wasm32-unknown-unknown/wasm-release/pm_wasm_entry.wasm"
 OUT_WASM="${DIST_DIR}/planetarymesh_runtime.wasm"
 
 if command -v wasm-opt >/dev/null 2>&1; then

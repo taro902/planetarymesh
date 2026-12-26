@@ -65,6 +65,38 @@ fn fmea_48_latticefold_norm_slack_overflow_rejected() -> Result<(), &'static str
         return Err("challenge with l1 norm > 16 accepted");
     }
 
+    if balanced_base16_recompose([8, 0, 0, 0]) != Err(LatticePcdError::InvalidDecomposition) {
+        return Err("tampered digit +8 accepted");
+    }
+    if balanced_base16_recompose([-9, 0, 0, 0]) != Err(LatticePcdError::InvalidDecomposition) {
+        return Err("tampered digit -9 accepted");
+    }
+    if balanced_base16_recompose([0, 0, 0, 4]) != Err(LatticePcdError::NormBoundExceeded) {
+        return Err("tampered hard-cap overflow digits +16384 accepted");
+    }
+    if balanced_base16_recompose([0, 0, 0, -4]) != Err(LatticePcdError::NormBoundExceeded) {
+        return Err("tampered hard-cap overflow digits -16384 accepted");
+    }
+    if FoldBatch16Aggregator::next_digit_plane(&[[8, 0, 0, 0]], 0)
+        != Err(LatticePcdError::InvalidDecomposition)
+    {
+        return Err("next_digit_plane accepted tampered digit +8");
+    }
+    for &orig in &[2_048i32, -2_048, 16_383, -16_383] {
+        let digits = balanced_base16_decomp(orig).map_err(|_| "decomp for tamper failed")?;
+        for k in 0..4usize {
+            for bit in [0x01i8, 0x08i8] {
+                let mut tampered = digits;
+                tampered[k] ^= bit;
+                if let Ok(rebuilt) = balanced_base16_recompose(tampered)
+                    && rebuilt == orig
+                {
+                    return Err("1-bit tampered digit matched original value");
+                }
+            }
+        }
+    }
+
     let good_c: [i8; FOLD_ARITY_16] = [
         1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1,
     ];
@@ -76,6 +108,11 @@ fn fmea_48_latticefold_norm_slack_overflow_rejected() -> Result<(), &'static str
             .map_err(|_| "valid fold level failed")?;
         if res.level != level || res.reset_linf_norm > BALANCED_BASE16_NORM_RESET {
             return Err("fold level failed to reset infinity norm <= 8");
+        }
+        let recomposed = FoldBatch16Aggregator::recompose_level_digits(&res.digits)
+            .map_err(|_| "level digit recomposition failed")?;
+        if recomposed != res.raw_witness {
+            return Err("level digit recomposition mismatch");
         }
         cur = FoldBatch16Aggregator::next_digit_plane(&res.digits, 0)
             .map_err(|_| "next digit plane failed")?;

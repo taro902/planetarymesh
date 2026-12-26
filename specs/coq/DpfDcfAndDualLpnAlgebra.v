@@ -120,6 +120,46 @@ Proof.
     exact (z_lxor_cancel_left s t).
 Qed.
 
+Theorem dpf_single_party_uniform_view : forall beta x alpha view : Z,
+  exists! m : Z,
+    (if Z.eqb x alpha then Z.lxor m beta else m) = view.
+Proof.
+  intros beta x alpha view.
+  destruct (Z.eqb x alpha).
+  - exists (Z.lxor view beta).
+    split.
+    + exact (z_lxor_cancel view beta).
+    + intros m Hm.
+      assert (Hx : Z.lxor (Z.lxor m beta) beta = Z.lxor view beta).
+      { rewrite Hm. reflexivity. }
+      rewrite z_lxor_cancel in Hx.
+      symmetry. exact Hx.
+  - exists view.
+    split.
+    + reflexivity.
+    + intros m Hm. symmetry. exact Hm.
+Qed.
+
+Theorem dcf_single_party_uniform_view : forall beta x alpha view : Z,
+  exists! m : Z,
+    (if Z.ltb x alpha then Z.lxor m beta else m) = view.
+Proof.
+  intros beta x alpha view.
+  destruct (Z.ltb x alpha).
+  - exists (Z.lxor view beta).
+    split.
+    + exact (z_lxor_cancel view beta).
+    + intros m Hm.
+      assert (Hx : Z.lxor (Z.lxor m beta) beta = Z.lxor view beta).
+      { rewrite Hm. reflexivity. }
+      rewrite z_lxor_cancel in Hx.
+      symmetry. exact Hx.
+  - exists view.
+    split.
+    + reflexivity.
+    + intros m Hm. symmetry. exact Hm.
+Qed.
+
 Definition gf2_add (a b : bool) : bool := xorb a b.
 
 Fixpoint gf2_vec_add (u v : list bool) : list bool :=
@@ -210,5 +250,104 @@ Proof.
   - simpl.
     rewrite (gf2_dot_add_right row e1 e2 Hlen).
     rewrite (IH e1 e2 Hlen).
+    reflexivity.
+Qed.
+
+Fixpoint gf2_zeros (n : nat) : list bool :=
+  match n with
+  | O => []
+  | S k => false :: gf2_zeros k
+  end.
+
+Theorem gf2_vec_add_length : forall u v : list bool,
+  length u = length v ->
+  length (gf2_vec_add u v) = length u.
+Proof.
+  intro u.
+  induction u as [| x xs IH]; intros [| y ys] Hlen; simpl in *.
+  - reflexivity.
+  - discriminate Hlen.
+  - discriminate Hlen.
+  - injection Hlen as Hlen_tail.
+    f_equal.
+    exact (IH ys Hlen_tail).
+Qed.
+
+Theorem gf2_vec_add_comm : forall u v : list bool,
+  gf2_vec_add u v = gf2_vec_add v u.
+Proof.
+  intro u.
+  induction u as [| x xs IH]; intros [| y ys]; simpl.
+  - reflexivity.
+  - reflexivity.
+  - reflexivity.
+  - rewrite gf2_add_comm, (IH ys).
+    reflexivity.
+Qed.
+
+Theorem gf2_vec_add_self : forall u : list bool,
+  gf2_vec_add u u = gf2_zeros (length u).
+Proof.
+  intro u.
+  induction u as [| x xs IH]; simpl.
+  - reflexivity.
+  - rewrite gf2_add_self, IH.
+    reflexivity.
+Qed.
+
+Theorem gf2_vec_add_zeros_r : forall u : list bool,
+  gf2_vec_add u (gf2_zeros (length u)) = u.
+Proof.
+  intro u.
+  induction u as [| x xs IH]; simpl.
+  - reflexivity.
+  - rewrite IH.
+    destruct x; reflexivity.
+Qed.
+
+Theorem gf2_vec_add_cancel_r : forall u v : list bool,
+  length u = length v ->
+  gf2_vec_add (gf2_vec_add u v) v = u.
+Proof.
+  intro u.
+  induction u as [| x xs IH]; intros [| y ys] Hlen; simpl in *.
+  - reflexivity.
+  - discriminate Hlen.
+  - discriminate Hlen.
+  - injection Hlen as Hlen_tail.
+    rewrite gf2_add_assoc, gf2_add_self.
+    rewrite (IH ys Hlen_tail).
+    destruct x; reflexivity.
+Qed.
+
+Theorem gf2_vec_add_cancel_l : forall u v : list bool,
+  length u = length v ->
+  gf2_vec_add u (gf2_vec_add u v) = v.
+Proof.
+  intros u v Hlen.
+  rewrite (gf2_vec_add_comm u (gf2_vec_add u v)).
+  rewrite (gf2_vec_add_comm u v).
+  symmetry in Hlen.
+  exact (gf2_vec_add_cancel_r v u Hlen).
+Qed.
+
+Theorem dual_lpn_syndrome_length :
+  forall (H : list (list bool)) (e : list bool),
+    length (gf2_mat_vec H e) = length H.
+Proof.
+  intro H.
+  induction H as [| row rows IH]; intro e; simpl.
+  - reflexivity.
+  - f_equal. exact (IH e).
+Qed.
+
+Theorem dual_lpn_syndrome_zero_cancel :
+  forall (H : list (list bool)) (e : list bool),
+    gf2_mat_vec H (gf2_vec_add e e) = gf2_zeros (length H).
+Proof.
+  intro H.
+  induction H as [| row rows IH]; intro e; simpl.
+  - reflexivity.
+  - rewrite gf2_dot_self_add_zero, (IH e).
     reflexivity.
 Qed.

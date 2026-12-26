@@ -80,6 +80,7 @@ Spec ==
     /\ Init
     /\ [][Next]_vars
     /\ WF_vars(SlashEquivocator)
+    /\ WF_vars(ProcessQueue)
 
 NoFalseSlashing ==
     \A p \in Peers : p \in quarantined => p \in equivocated
@@ -89,5 +90,8 @@ QueueBounded ==
 
 EquivocatorEventuallyQuarantined ==
     \A p \in Peers : (p \in equivocated) ~> (p \in quarantined)
+
+QueueEventuallyDrains ==
+    (queueLen > 0) ~> (queueLen = 0)
 
 ====

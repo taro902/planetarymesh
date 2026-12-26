@@ -126,11 +126,7 @@ pub const fn split_dispatch_micro_batches(est_dispatch_us: u64) -> (u64, u64) {
 }
 
 fn saturating_u128_to_u64(val: u128) -> u64 {
-    if val > u128::from(u64::MAX) {
-        u64::MAX
-    } else {
-        val as u64
-    }
+    u64::try_from(val).unwrap_or(u64::MAX)
 }
 
 const fn validate_candidate_table() -> bool {

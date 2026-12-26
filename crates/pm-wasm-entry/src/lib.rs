@@ -294,7 +294,9 @@ pub unsafe extern "C" fn pm_wasm_latticefold16_batch_verify(
         if res.level != level as u32 || res.reset_linf_norm > pm_lattice_pcd::BALANCED_BASE16_NORM_RESET {
             return -4;
         }
-        let rn = res.reset_linf_norm as u32;
+        let Ok(rn) = u32::try_from(res.reset_linf_norm) else {
+            return -4;
+        };
         if rn > max_reset {
             max_reset = rn;
         }

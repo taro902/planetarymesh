@@ -465,9 +465,10 @@ impl<const MAX_VARS: usize> SeparableMaskPoly<MAX_VARS> {
         if num_vars == 0 || num_vars > MAX_VARS {
             return Err(ZkSumcheckError::InvalidNumVars);
         }
+        let num_vars_u64 = u64::try_from(num_vars).map_err(|_| ZkSumcheckError::InvalidNumVars)?;
         let mut tr = FiatShamirTranscript::new(b"PM-ZKSC-MASK-v1.2");
         tr.absorb_bytes(0x01, seed);
-        tr.absorb_u64(0x02, num_vars as u64);
+        tr.absorb_u64(0x02, num_vars_u64);
         let a0 = tr.challenge_ext2(0x03);
         let mut coeffs = [[Ext2::ZERO; 3]; MAX_VARS];
         for slot in coeffs.iter_mut().take(num_vars) {
@@ -498,6 +499,9 @@ impl<const MAX_VARS: usize> SeparableMaskPoly<MAX_VARS> {
     }
 
     pub fn hypercube_sum(&self) -> Ext2 {
+        if self.num_vars == 0 || self.num_vars > MAX_VARS {
+            return Ext2::ZERO;
+        }
         let scale_v = Fp61::pow2_mod(self.num_vars).value();
         let scale_vm1 = Fp61::pow2_mod(self.num_vars - 1).value();
         let mut coeff_sum = Ext2::ZERO;
@@ -579,11 +583,12 @@ impl ZkSumcheckTranscript {
         if !ext2_is_canonical(claim_h) || !ext2_is_canonical(claim_g) {
             return Err(ZkSumcheckError::NonCanonicalFieldElement);
         }
+        let num_vars_u64 = u64::try_from(ctx.num_vars).map_err(|_| ZkSumcheckError::InvalidNumVars)?;
         let mut inner = FiatShamirTranscript::new(dst);
         inner.absorb_root(0xA0, &ctx.abi_digest_32);
         inner.absorb_root(0xA1, &ctx.kernel_ir_hash_32);
         inner.absorb_root(0xA2, &ctx.pub_io_hash_32);
-        inner.absorb_u64(0xA3, ctx.num_vars as u64);
+        inner.absorb_u64(0xA3, num_vars_u64);
         inner.absorb_ext2(0xA4, claim_h);
         inner.absorb_ext2(0xA5, claim_g);
         Ok(Self { inner })
@@ -613,7 +618,8 @@ impl ZkSumcheckTranscript {
     }
 
     pub fn round_challenge(&mut self, round_idx: usize, round_poly: &Deg3Poly) -> Ext2 {
-        self.inner.absorb_u64(0xC0, round_idx as u64);
+        let round_idx_u64 = u64::try_from(round_idx).unwrap_or(u64::MAX);
+        self.inner.absorb_u64(0xC0, round_idx_u64);
         self.inner.absorb_bytes(0xC1, &round_poly.to_le_bytes());
         self.inner.challenge_ext2(0xC2)
     }
@@ -663,8 +669,9 @@ pub fn prove_zk_sumcheck_with_mask<const MAX_VARS: usize>(
     dst: &[u8],
 ) -> Result<ZkSumcheckProof, ZkSumcheckError> {
     let _budget = SoundnessBudget::for_vars(ctx.num_vars)?;
+    let num_vars_u32 = u32::try_from(ctx.num_vars).map_err(|_| ZkSumcheckError::InvalidNumVars)?;
     let expected_len = 1usize
-        .checked_shl(ctx.num_vars as u32)
+        .checked_shl(num_vars_u32)
         .ok_or(ZkSumcheckError::InvalidNumVars)?;
     if poly_a.len() != expected_len || poly_b.len() != expected_len {
         return Err(ZkSumcheckError::InvalidPolynomialLength);
@@ -1016,6 +1023,18 @@ mod tests {
             mask.eval(&[Ext2::ONE; 2]),
             Err(ZkSumcheckError::PrefixLengthMismatch)
         );
+        let zero_mask = SeparableMaskPoly::<4> {
+            num_vars: 0,
+            a0: Ext2::ONE,
+            coeffs: [[Ext2::ONE; 3]; 4],
+        };
+        assert_eq!(zero_mask.hypercube_sum(), Ext2::ZERO);
+        let oob_mask = SeparableMaskPoly::<4> {
+            num_vars: 5,
+            a0: Ext2::ONE,
+            coeffs: [[Ext2::ONE; 3]; 4],
+        };
+        assert_eq!(oob_mask.hypercube_sum(), Ext2::ZERO);
         Ok(())
     }
 

@@ -200,7 +200,8 @@ pub fn blake3_hash_32(input: &[u8]) -> [u8; 32] {
         if is_last {
             flags |= FLAG_CHUNK_END | FLAG_ROOT;
         }
-        let st = blake3_compress(&cv, &words, block_idx >> 4, take as u32, flags);
+        let take_u32 = u32::try_from(take).unwrap_or(64);
+        let st = blake3_compress(&cv, &words, block_idx >> 4, take_u32, flags);
         if is_last {
             return bytes32_from_state(&st);
         }
@@ -377,6 +378,7 @@ fn keccak_f1600(st: &mut [u64; 25]) {
             cur = saved;
             step += 1;
         }
+        cur = 0;
         let _ = core::hint::black_box(cur);
         let mut chi_row = 0usize;
         while chi_row < 25 {

@@ -41,7 +41,12 @@ pub struct Eagle3TreeStepResult {
 }
 
 pub const fn q24_mul(a: u32, b: u32) -> u32 {
-    (((a as u64) * (b as u64)) >> Q24_SHIFT) as u32
+    let shifted = ((a as u64) * (b as u64)) >> Q24_SHIFT;
+    if shifted > u32::MAX as u64 {
+        u32::MAX
+    } else {
+        shifted as u32
+    }
 }
 
 pub fn q24_div(num: u64, den: u64) -> Result<u64, EagleDisaggError> {
@@ -68,8 +73,9 @@ pub fn compute_p_eff_q24(branches_m: usize, alpha_q24: u32) -> Result<u32, Eagle
 }
 
 pub fn compute_e_tree_q24(p_eff_q24: u32, gamma: usize) -> u64 {
+    let gamma_u64 = u64::try_from(gamma).unwrap_or(u64::MAX);
     if p_eff_q24 >= Q24_ONE {
-        return u64::from(Q24_ONE).saturating_mul((gamma as u64).saturating_add(1));
+        return u64::from(Q24_ONE).saturating_mul(gamma_u64.saturating_add(1));
     }
     let mut acc: u64 = u64::from(Q24_ONE);
     let mut term: u32 = Q24_ONE;
@@ -91,7 +97,8 @@ pub fn evaluate_eagle3_speedup(
 ) -> Result<Eagle3SpeedupMetrics, EagleDisaggError> {
     let p_eff_q24 = compute_p_eff_q24(branches_m, alpha_q24)?;
     let e_tree_q24 = compute_e_tree_q24(p_eff_q24, gamma);
-    let gamma_cost = (gamma as u64).saturating_mul(u64::from(cost_c_q24));
+    let gamma_u64 = u64::try_from(gamma).unwrap_or(u64::MAX);
+    let gamma_cost = gamma_u64.saturating_mul(u64::from(cost_c_q24));
     let cycle_cost_q24 = u64::from(Q24_ONE).saturating_add(gamma_cost);
     let speedup_q24 = q24_div(e_tree_q24, cycle_cost_q24)?;
     let speedup_x100_u128 = (u128::from(e_tree_q24) * 100u128) / u128::from(cycle_cost_q24);

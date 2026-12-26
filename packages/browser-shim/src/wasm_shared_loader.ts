@@ -193,7 +193,7 @@ export function createWasmVerifySuiteRpc(
   }
   let base = scratchBasePtr ?? -1;
   const ensureBase = (): number => {
-    if (base >= 0 && base + 256 <= mem.buffer.byteLength) {
+    if (base > 0 && base + 256 <= mem.buffer.byteLength) {
       return base;
     }
     const prevPages = mem.grow(1);

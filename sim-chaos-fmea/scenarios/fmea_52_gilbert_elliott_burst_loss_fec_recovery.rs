@@ -43,22 +43,51 @@ fn fmea_52_gilbert_elliott_burst_loss_fec_recovery() -> Result<(), &'static str>
         return Err("unexpected encoded frame count");
     }
 
-    let mut surviving = Vec::new();
+    if clean.recommended_n() >= total_n {
+        return Err("clean channel did not save bandwidth vs burst channel");
+    }
+
+    let mut exact_burst_rx = Vec::with_capacity(GE_FIXED_K);
     for (idx, frame) in frames.iter().enumerate() {
-        if !(12..32).contains(&idx) {
-            surviving.push(frame.clone());
+        if !(10..10 + r).contains(&idx) {
+            exact_burst_rx.push(frame.clone());
         }
     }
-    let recovered = cauchy_gf256_decode_systematic(&surviving, total_n)
-        .map_err(|_| "cauchy burst decode failed")?;
+    if exact_burst_rx.len() != GE_FIXED_K {
+        return Err("exact burst boundary surviving count != K");
+    }
+    let recovered = cauchy_gf256_decode_systematic(&exact_burst_rx, total_n)
+        .map_err(|_| "cauchy exact burst boundary decode failed")?;
     if recovered != source {
         return Err("burst recovery payload mismatch");
     }
 
-    if cauchy_gf256_decode_systematic(&surviving[..GE_FIXED_K - 1], total_n)
+    if cauchy_gf256_decode_systematic(&exact_burst_rx[..GE_FIXED_K - 1], total_n)
         != Err(GeFecError::InsufficientShards)
     {
         return Err("insufficient shards accepted");
+    }
+
+    let mut sys_tampered = exact_burst_rx.clone();
+    sys_tampered[0].payload[0] ^= 0x01;
+    let sys_bad = cauchy_gf256_decode_systematic(&sys_tampered, total_n)
+        .map_err(|_| "systematic tamper decode unexpectedly errored")?;
+    if sys_bad == source {
+        return Err("1-bit tampered systematic shard falsely matched source");
+    }
+
+    let mut parity_tampered = exact_burst_rx.clone();
+    parity_tampered[GE_FIXED_K - 1].payload[17] ^= 0x01;
+    let parity_bad = cauchy_gf256_decode_systematic(&parity_tampered, total_n)
+        .map_err(|_| "parity tamper decode unexpectedly errored")?;
+    if parity_bad == source {
+        return Err("1-bit tampered parity shard falsely matched source");
+    }
+
+    let mut dup_rx = exact_burst_rx;
+    dup_rx[GE_FIXED_K - 1] = dup_rx[0].clone();
+    if cauchy_gf256_decode_systematic(&dup_rx, total_n) != Err(GeFecError::DuplicateShardIndex) {
+        return Err("duplicate shard accepted");
     }
     Ok(())
 }

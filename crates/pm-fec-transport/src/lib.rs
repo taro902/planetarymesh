@@ -86,6 +86,7 @@ pub const GE_FIXED_K: usize = 64;
 pub const GE_MIN_R: usize = 4;
 pub const GE_MAX_R: usize = 64;
 pub const GE_BPS_SCALE: u64 = 10_000;
+const GE_BPS_SCALE_U32: u32 = 10_000;
 pub const GE_MIN_P_BG_BPS: u32 = 500;
 pub const GE_DEFAULT_EWMA_ALPHA_BPS: u32 = 2_500;
 
@@ -95,6 +96,7 @@ const _: () = {
     assert!(GE_MAX_R == 64);
     assert!(GE_FIXED_K + GE_MIN_R == 68);
     assert!(GE_FIXED_K + GE_MAX_R == 128);
+    assert!(GE_BPS_SCALE == GE_BPS_SCALE_U32 as u64);
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,22 +164,22 @@ impl GilbertElliottFecController {
 
     #[must_use]
     pub const fn with_params(p_gb_bps: u32, p_bg_bps: u32, ewma_alpha_bps: u32) -> Self {
-        let clamped_gb = if p_gb_bps > GE_BPS_SCALE as u32 {
-            GE_BPS_SCALE as u32
+        let clamped_gb = if p_gb_bps > GE_BPS_SCALE_U32 {
+            GE_BPS_SCALE_U32
         } else {
             p_gb_bps
         };
         let clamped_bg = if p_bg_bps < GE_MIN_P_BG_BPS {
             GE_MIN_P_BG_BPS
-        } else if p_bg_bps > GE_BPS_SCALE as u32 {
-            GE_BPS_SCALE as u32
+        } else if p_bg_bps > GE_BPS_SCALE_U32 {
+            GE_BPS_SCALE_U32
         } else {
             p_bg_bps
         };
         let clamped_alpha = if ewma_alpha_bps == 0 {
             1
-        } else if ewma_alpha_bps > GE_BPS_SCALE as u32 {
-            GE_BPS_SCALE as u32
+        } else if ewma_alpha_bps > GE_BPS_SCALE_U32 {
+            GE_BPS_SCALE_U32
         } else {
             ewma_alpha_bps
         };
@@ -217,12 +219,12 @@ impl GilbertElliottFecController {
         };
         if prev_lost {
             let next = (one_m_alpha * u64::from(self.p_bg_bps) + alpha * sample) / GE_BPS_SCALE;
-            let clamped = (next as u32).clamp(GE_MIN_P_BG_BPS, GE_BPS_SCALE as u32);
-            self.p_bg_bps = clamped;
+            let next_u32 = u32::try_from(next).unwrap_or(GE_BPS_SCALE_U32);
+            self.p_bg_bps = next_u32.clamp(GE_MIN_P_BG_BPS, GE_BPS_SCALE_U32);
         } else {
             let next = (one_m_alpha * u64::from(self.p_gb_bps) + alpha * sample) / GE_BPS_SCALE;
-            let clamped = (next as u32).min(GE_BPS_SCALE as u32);
-            self.p_gb_bps = clamped;
+            let next_u32 = u32::try_from(next).unwrap_or(GE_BPS_SCALE_U32);
+            self.p_gb_bps = next_u32.min(GE_BPS_SCALE_U32);
         }
         self.last_lost = cur_lost;
         self.has_sample = true;
@@ -239,14 +241,14 @@ impl GilbertElliottFecController {
 
     #[must_use]
     pub const fn stationary_bad_bps(p_gb_bps: u32, p_bg_bps: u32) -> u32 {
-        let gb = if p_gb_bps > GE_BPS_SCALE as u32 {
+        let gb = if p_gb_bps > GE_BPS_SCALE_U32 {
             GE_BPS_SCALE
         } else {
             p_gb_bps as u64
         };
         let bg = if p_bg_bps < GE_MIN_P_BG_BPS {
             GE_MIN_P_BG_BPS as u64
-        } else if p_bg_bps > GE_BPS_SCALE as u32 {
+        } else if p_bg_bps > GE_BPS_SCALE_U32 {
             GE_BPS_SCALE
         } else {
             p_bg_bps as u64
@@ -257,14 +259,14 @@ impl GilbertElliottFecController {
 
     #[must_use]
     pub const fn parity_for_rates(p_gb_bps: u32, p_bg_bps: u32) -> usize {
-        let gb = if p_gb_bps > GE_BPS_SCALE as u32 {
+        let gb = if p_gb_bps > GE_BPS_SCALE_U32 {
             GE_BPS_SCALE as u128
         } else {
             p_gb_bps as u128
         };
         let bg = if p_bg_bps < GE_MIN_P_BG_BPS {
             GE_MIN_P_BG_BPS as u128
-        } else if p_bg_bps > GE_BPS_SCALE as u32 {
+        } else if p_bg_bps > GE_BPS_SCALE_U32 {
             GE_BPS_SCALE as u128
         } else {
             p_bg_bps as u128
@@ -277,13 +279,13 @@ impl GilbertElliottFecController {
         let var_scaled = ((GE_FIXED_K as u128) * pi_b * one_minus_pi_b * burst_num) / denom;
         let std_scaled = isqrt_u128(var_scaled) as u128;
         let total_scaled = mean_scaled + 4 * std_scaled;
-        let raw_r = total_scaled.div_ceil(GE_BPS_SCALE as u128) as usize;
-        if raw_r < GE_MIN_R {
+        let raw_r_u128 = total_scaled.div_ceil(GE_BPS_SCALE as u128);
+        if raw_r_u128 < GE_MIN_R as u128 {
             GE_MIN_R
-        } else if raw_r > GE_MAX_R {
+        } else if raw_r_u128 > GE_MAX_R as u128 {
             GE_MAX_R
         } else {
-            raw_r
+            raw_r_u128 as usize
         }
     }
 
@@ -321,19 +323,24 @@ pub fn cauchy_gf256_encode_systematic(
     let total_n = GE_FIXED_K + parity_r;
     let mut frames = Vec::with_capacity(total_n);
     for (i, sym) in source_symbols.iter().enumerate() {
+        let index = u8::try_from(i).map_err(|_| GeFecError::InvalidShardIndex)?;
         frames.push(CauchyFecFrame {
-            index: i as u8,
+            index,
             payload: sym.clone(),
         });
     }
     for r in 0..parity_r {
+        let r_u8 = u8::try_from(r).map_err(|_| GeFecError::InvalidShardIndex)?;
         let mut parity = vec![0u8; sym_len];
         for (c, sym) in source_symbols.iter().enumerate() {
-            let w = cauchy_coeff(r as u8, c as u8);
+            let c_u8 = u8::try_from(c).map_err(|_| GeFecError::InvalidShardIndex)?;
+            let w = cauchy_coeff(r_u8, c_u8);
             gf256_mul_acc_slice(&mut parity, sym, w);
         }
+        let frame_index =
+            u8::try_from(GE_FIXED_K + r).map_err(|_| GeFecError::InvalidShardIndex)?;
         frames.push(CauchyFecFrame {
-            index: (GE_FIXED_K + r) as u8,
+            index: frame_index,
             payload: parity,
         });
     }
@@ -371,9 +378,10 @@ pub fn cauchy_gf256_decode_systematic(
         if idx < GE_FIXED_K {
             mat[row][idx] = 1;
         } else {
-            let prow = (idx - GE_FIXED_K) as u8;
+            let prow = u8::try_from(idx - GE_FIXED_K).map_err(|_| GeFecError::InvalidShardIndex)?;
             for col in 0..GE_FIXED_K {
-                mat[row][col] = cauchy_coeff(prow, col as u8);
+                let col_u8 = u8::try_from(col).map_err(|_| GeFecError::InvalidShardIndex)?;
+                mat[row][col] = cauchy_coeff(prow, col_u8);
             }
         }
         rhs.push(frame.payload.clone());
@@ -591,5 +599,38 @@ mod ge_fec_tests {
             cauchy_gf256_decode_systematic(&rx, 68),
             Err(GeFecError::InvalidShardIndex)
         );
+    }
+
+    #[test]
+    fn ge_cauchy_1bit_frame_tamper_does_not_match_source() -> Result<(), GeFecError> {
+        let ctrl = GilbertElliottFecController::with_params(300, 700, GE_DEFAULT_EWMA_ALPHA_BPS);
+        let r = ctrl.recommended_parity();
+        let total_n = ctrl.recommended_n();
+        let mut source = Vec::with_capacity(GE_FIXED_K);
+        for i in 0..GE_FIXED_K {
+            let mut sym = vec![0u8; 64];
+            for (b, slot) in sym.iter_mut().enumerate() {
+                *slot = ((i * 29 + b * 17 + 5) & 0xFF) as u8;
+            }
+            source.push(sym);
+        }
+        let encoded = cauchy_gf256_encode_systematic(&source, r)?;
+        let mut rx = Vec::with_capacity(GE_FIXED_K);
+        for (idx, frame) in encoded.iter().enumerate() {
+            if !(10..10 + r).contains(&idx) {
+                rx.push(frame.clone());
+            }
+        }
+        assert_eq!(rx.len(), GE_FIXED_K);
+        assert_eq!(cauchy_gf256_decode_systematic(&rx, total_n)?, source);
+
+        let mut sys_bad = rx.clone();
+        sys_bad[0].payload[0] ^= 0x01;
+        assert_ne!(cauchy_gf256_decode_systematic(&sys_bad, total_n)?, source);
+
+        let mut parity_bad = rx;
+        parity_bad[GE_FIXED_K - 1].payload[15] ^= 0x01;
+        assert_ne!(cauchy_gf256_decode_systematic(&parity_bad, total_n)?, source);
+        Ok(())
     }
 }

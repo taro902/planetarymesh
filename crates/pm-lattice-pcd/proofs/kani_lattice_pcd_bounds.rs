@@ -209,6 +209,7 @@ fn proof_sab_cl23_alignment_and_boundaries() {
 }
 
 #[kani::proof]
+#[kani::unwind(6)]
 fn proof_balanced_base16_roundtrip_and_bounds() {
     let mag: i32 = i32::from(kani::any::<u16>() & 0x3FFF);
     let neg: bool = kani::any();
@@ -234,7 +235,7 @@ fn proof_balanced_base16_roundtrip_and_bounds() {
 }
 
 #[kani::proof]
-#[kani::unwind(17)]
+#[kani::unwind(18)]
 fn proof_fold_batch16_norm_reset() {
     let mut acc: i32 = 0;
     let mut idx = 0usize;

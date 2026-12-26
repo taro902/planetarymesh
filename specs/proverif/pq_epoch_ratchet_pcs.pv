@@ -47,15 +47,15 @@ fun aead_enc(bitstring, aead_key, nonce): bitstring.
 reduc forall m: bitstring, k: aead_key, n: nonce;
   aead_dec(aead_enc(m, k, n), k, n) = m.
 
-event SendAdvance(pkey, pkey, epoch, transcript, aead_key).
-event RecvAccept(pkey, pkey, epoch, transcript, aead_key).
+event SendAdvance(pkey, pkey, epoch, transcript, chain_key, aead_key).
+event RecvAccept(pkey, pkey, epoch, transcript, chain_key, aead_key).
 event KciSend(pkey, pkey, epoch, transcript, aead_key).
 event KciAccept(pkey, pkey, epoch, transcript, aead_key).
 
 query attacker(payload_ep0).
 query attacker(payload_ep1).
-query pkA: pkey, pkB: pkey, ep: epoch, tr: transcript, k: aead_key;
-  inj-event(RecvAccept(pkA, pkB, ep, tr, k)) ==> inj-event(SendAdvance(pkA, pkB, ep, tr, k)).
+query pkA: pkey, pkB: pkey, ep: epoch, tr: transcript, ck: chain_key, k: aead_key;
+  inj-event(RecvAccept(pkA, pkB, ep, tr, ck, k)) ==> inj-event(SendAdvance(pkA, pkB, ep, tr, ck, k)).
 query pkA: pkey, pkB: pkey, ep: epoch, tr: transcript, k: aead_key;
   inj-event(KciAccept(pkA, pkB, ep, tr, k)) ==> inj-event(KciSend(pkA, pkB, ep, tr, k)).
 
@@ -73,7 +73,7 @@ let InitiatorRound(skA: skey, pkB: pkey, ck_in: chain_key, tr_in: transcript, ep
   let ek = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
   if verify_tag(PM_PQRATCHET_TAG_v1_2, ek, tr_next, tag_r) = tag_ok then
   let _ = aead_dec(enc_r, ek, n_r) in
-  event RecvAccept(pk(skA), pkB, ep, tr_next, ek).
+  event RecvAccept(pk(skA), pkB, ep, tr_next, ck_next, ek).
 
 let ResponderRound(skB: skey, pkA: pkey, ck_in: chain_key, tr_in: transcript, ep: epoch, msg: bitstring) =
   in(c, (msg1: bitstring, sigA: bitstring));
@@ -87,7 +87,7 @@ let ResponderRound(skB: skey, pkA: pkey, ck_in: chain_key, tr_in: transcript, ep
   let ek = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
   let tag = ratchet_tag(PM_PQRATCHET_TAG_v1_2, ek, tr_next) in
   let sigB = sign((ep, n, ct, tag, kpk, tr_next), skB) in
-  event SendAdvance(pkA, pk(skB), ep, tr_next, ek);
+  event SendAdvance(pkA, pk(skB), ep, tr_next, ck_next, ek);
   out(c, (ep, n, ct, tag, sigB, aead_enc(msg, ek, n))).
 
 let InitiatorKci(skA_kci: skey, pkB_kci: pkey, ck_kci: chain_key, tr_kci: transcript) =

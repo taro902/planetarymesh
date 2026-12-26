@@ -8,7 +8,7 @@ pub mod gpu_merkle_batch;
 pub mod gpu_ntt_sumcheck_plan;
 
 use alloc::vec::Vec;
-use pm_zk_sumcheck::field_ext2::{Ext2, P61};
+use pm_zk_sumcheck::field_ext2::{Ext2, P61, m61_reduce_u64};
 
 #[allow(unexpected_cfgs)]
 #[cfg(kani)]
@@ -166,7 +166,7 @@ impl Fp61Limb32x29 {
 
     #[inline]
     pub const fn from_u64_mod(v: u64) -> Self {
-        let r = v % P61;
+        let r = m61_reduce_u64(v);
         Self {
             lo: r as u32,
             hi: (r >> 32) as u32,
@@ -387,10 +387,11 @@ pub fn zk_sumcheck_wgsl_round_eval_mirror(
     rho: Fp61Ext2Vec4Mirror,
 ) -> Result<[Fp61Ext2Vec4Mirror; 4], WebGpuProverError> {
     let table_len = poly_a.len();
-    if table_len != poly_b.len() || table_len > u32::MAX as usize {
+    if table_len != poly_b.len() {
         return Err(WebGpuProverError::InvalidTableLength);
     }
-    let meta = ZkSumcheckFp61E2DispatchMeta::plan(table_len as u32)?;
+    let table_len_u32 = u32::try_from(table_len).map_err(|_| WebGpuProverError::InvalidTableLength)?;
+    let meta = ZkSumcheckFp61E2DispatchMeta::plan(table_len_u32)?;
     if !rho.is_canonical() {
         return Err(WebGpuProverError::NonCanonicalLimb);
     }
@@ -698,6 +699,32 @@ mod tests {
             Fp61Limb32x29::from_u64_mod(u64::MAX).to_u64(),
             u64::MAX % P61
         );
+        assert_eq!(Fp61Limb32x29::from_u64_mod(0).to_u64(), 0);
+        assert_eq!(Fp61Limb32x29::from_u64_mod(P61 - 1).to_u64(), P61 - 1);
+        assert_eq!(Fp61Limb32x29::from_u64_mod(P61).to_u64(), 0);
+        assert_eq!(Fp61Limb32x29::from_u64_mod(P61 + 1).to_u64(), 1);
+        let wrap_pairs: [(u64, u64); 5] = [
+            (P61 - 2, P61 - 2),
+            (P61 - 2, P61 - 3),
+            (3, 1_537_228_672_809_129_301),
+            (5, 1_844_674_407_370_955_161),
+            (P61 - 1, P61 - 1),
+        ];
+        for &(x, y) in &wrap_pairs {
+            let lx = Fp61Limb32x29::from_u64_checked(x)?;
+            let ly = Fp61Limb32x29::from_u64_checked(y)?;
+            assert_eq!(lx.mul(ly).to_u64(), m61_mul(x, y));
+            assert!(lx.mul(ly).is_canonical());
+            assert_eq!(lx.add(ly).to_u64(), m61_add(x, y));
+            assert!(lx.add(ly).is_canonical());
+        }
+        let carry_a = Fp61Limb32x29 {
+            lo: MASK32_LIMB,
+            hi: MASK29_LIMB - 1,
+        };
+        assert!(carry_a.is_canonical());
+        let carry_b = Fp61Limb32x29::from_u64_checked(1u64 << 32)?;
+        assert_eq!(carry_a.add(carry_b).to_u64(), 0);
         assert_eq!(
             Fp61Ext2Vec4Mirror::from_vec4([MASK32_LIMB, MASK29_LIMB, 0, 0]),
             Err(WebGpuProverError::NonCanonicalLimb)

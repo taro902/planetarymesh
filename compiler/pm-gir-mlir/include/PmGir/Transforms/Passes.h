@@ -10,6 +10,8 @@ namespace mlir::pmgir {
 
 #define GEN_PASS_DECL
 #include "PmGir/Transforms/Passes.h.inc"
+#define GEN_PASS_DECL
+#include "PmGir/Transforms/AffineDependenceValidator.h.inc"
 
 std::unique_ptr<mlir::Pass> createPolyhedralThreeLevelTilingPass();
 std::unique_ptr<mlir::Pass> createXorSwizzleBankConflictPass();
@@ -26,6 +28,8 @@ std::unique_ptr<mlir::Pass> createAffineDependenceValidatorPass();
 
 #define GEN_PASS_REGISTRATION
 #include "PmGir/Transforms/Passes.h.inc"
+#define GEN_PASS_REGISTRATION
+#include "PmGir/Transforms/AffineDependenceValidator.h.inc"
 
 }
 

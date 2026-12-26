@@ -19,16 +19,23 @@ if [[ ! -d "${SHIM_DIR}" ]]; then
   exit 1
 fi
 
-if ! command -v brotli >/dev/null 2>&1; then
-  echo "MISSING REQUIRED TOOL: brotli" >&2
-  exit 1
-fi
+brotli_q11_bytes() {
+  local target_file="$1"
+  if command -v brotli >/dev/null 2>&1; then
+    brotli -q 11 -c "${target_file}" | wc -c | tr -d ' '
+  elif command -v node >/dev/null 2>&1; then
+    node -e 'const fs=require("fs"),z=require("zlib");const b=z.brotliCompressSync(fs.readFileSync(process.argv[1]),{params:{[z.constants.BROTLI_PARAM_QUALITY]:11}});process.stdout.write(String(b.length));' "${target_file}"
+  else
+    echo "MISSING REQUIRED TOOL: brotli" >&2
+    exit 1
+  fi
+}
 
-WASM_BR_BYTES="$(brotli -q 11 -c "${WASM_PATH}" | wc -c | tr -d ' ')"
+WASM_BR_BYTES="$(brotli_q11_bytes "${WASM_PATH}")"
 SHIM_CAT="$(mktemp)"
 trap 'rm -f "${SHIM_CAT}"' EXIT
 find "${SHIM_DIR}" -type f -name '*.js' | sort | xargs cat > "${SHIM_CAT}"
-SHIM_BR_BYTES="$(brotli -q 11 -c "${SHIM_CAT}" | wc -c | tr -d ' ')"
+SHIM_BR_BYTES="$(brotli_q11_bytes "${SHIM_CAT}")"
 TOTAL_BR_BYTES="$((WASM_BR_BYTES + SHIM_BR_BYTES))"
 
 echo "brotli11_wasm_bytes=${WASM_BR_BYTES}/${MAX_WASM_BYTES}"
