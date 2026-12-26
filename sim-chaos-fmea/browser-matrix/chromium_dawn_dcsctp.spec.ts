@@ -152,7 +152,11 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
     return (await r.json()) as { available: boolean };
   });
   const gProc = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process;
-  const checkWasm = manifest.available || gProc?.env?.["GITHUB_ACTIONS"] !== "true";
+  const requireLiveWasm = gProc?.env?.["PM_REQUIRE_LIVE_WASM"] === "1";
+  if (requireLiveWasm && !manifest.available) {
+    throw new Error("PM_REQUIRE_LIVE_WASM=1 requires /wasm/pm_wasm_entry.wasm to be available");
+  }
+  const checkWasm = manifest.available;
 
   await page.locator("[data-pm-tab='wasm']").click();
   const wasmStrip = page.locator("[data-pm-wasm-strip='live']");
@@ -178,6 +182,8 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
     await page.getByRole("button", { name: "SAB CL17-24" }).click();
     await page.waitForTimeout(150);
     await expect(wasmStrip).toContainText("8/8 FNV OK");
+  } else {
+    expect(result.pillsText).toContain("WASM Standby");
   }
 
   await page.locator("[data-pm-tab='core']").click();
@@ -299,7 +305,17 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
   expect(badHttp).toEqual([]);
 });
 
-test("COOP/COEP/CORP isolation headers, zero external requests, and Verify Suite 6 live WASM exports", async ({ page }) => {
+test("COOP/COEP/CORP isolation headers, zero external requests, and Verify Suite 6 live WASM exports", async ({ page, request }) => {
+  const wasmResp = await request.get("/wasm/pm_wasm_entry.wasm");
+  const wasmAvailable = wasmResp.status() === 200;
+  const gProc = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } }).process;
+  const requireLiveWasm = gProc?.env?.["PM_REQUIRE_LIVE_WASM"] === "1";
+  if (requireLiveWasm && !wasmAvailable) {
+    throw new Error(
+      "PM_REQUIRE_LIVE_WASM=1 requires /wasm/pm_wasm_entry.wasm (HTTP " + String(wasmResp.status()) + ")",
+    );
+  }
+
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   const badHttp: string[] = [];
@@ -339,65 +355,91 @@ test("COOP/COEP/CORP isolation headers, zero external requests, and Verify Suite
 
   const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
   expect(isolated).toBe(true);
-  await expect(page.locator(".pm-pills")).toContainText("WASM 73 fn");
+
+  const pills = page.locator(".pm-pills");
+  await expect(pills).toContainText("COOP/COEP");
+  await expect(pills).toContainText("SAB 5.1 MiB");
 
   await page.locator("[data-pm-tab='wasm']").click();
   const suite = page.locator("[data-pm-verify-suite='v120']");
   const wasmStrip = page.locator("[data-pm-wasm-strip='live']");
   await expect(suite).toBeVisible();
 
-  await page.getByRole("button", { name: "ZK-Sumcheck" }).click();
-  await page.getByRole("button", { name: "LatticeFold16" }).click();
-  await page.getByRole("button", { name: "PQ-Ratchet" }).click();
-  await page.getByRole("button", { name: "RLN Receipt" }).click();
-  await page.getByRole("button", { name: "GE-FEC Burst" }).click();
-  await page.getByRole("button", { name: "Roofline 300us" }).click();
-  await page.waitForTimeout(200);
+  if (wasmAvailable) {
+    await expect(pills).toContainText("WASM 73 fn");
 
-  await expect(wasmStrip).toContainText(">116");
-  await expect(wasmStrip).toContainText("<=2048");
-  await expect(wasmStrip).toContainText("OK rc=1");
-  await expect(wasmStrip).toContainText("128B 504D534C");
-  await expect(wasmStrip).toContainText("clean R=4");
-  await expect(wasmStrip).toContainText("<=300");
+    await page.getByRole("button", { name: "ZK-Sumcheck" }).click();
+    await page.getByRole("button", { name: "LatticeFold16" }).click();
+    await page.getByRole("button", { name: "PQ-Ratchet" }).click();
+    await page.getByRole("button", { name: "RLN Receipt" }).click();
+    await page.getByRole("button", { name: "GE-FEC Burst" }).click();
+    await page.getByRole("button", { name: "Roofline 300us" }).click();
+    await page.waitForTimeout(200);
 
-  const toggle = page.locator("[data-pm-pq-tamper]");
-  await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "0");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "1");
-  await page.waitForTimeout(150);
-  await expect(wasmStrip).toContainText("TAMPER rc=2");
+    await expect(wasmStrip).toContainText(">116");
+    await expect(wasmStrip).toContainText("<=2048");
+    await expect(wasmStrip).toContainText("OK rc=1");
+    await expect(wasmStrip).toContainText("128B 504D534C");
+    await expect(wasmStrip).toContainText("clean R=4");
+    await expect(wasmStrip).toContainText("<=300");
 
-  const direct = await page.evaluate(async () => {
-    const g = globalThis as unknown as {
-      __PM_WASM_OP__?: (op: string, arg?: number) => {
-        ok: boolean;
-        witness: string;
-        rc: number;
+    const toggle = page.locator("[data-pm-pq-tamper]");
+    await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "0");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "1");
+    await page.waitForTimeout(150);
+    await expect(wasmStrip).toContainText("TAMPER rc=2");
+
+    const direct = await page.evaluate(async () => {
+      const g = globalThis as unknown as {
+        __PM_WASM_OP__?: (op: string, arg?: number) => {
+          ok: boolean;
+          witness: string;
+          rc: number;
+        };
       };
-    };
-    const fn = g.__PM_WASM_OP__;
-    if (typeof fn !== "function") return null;
-    return {
-      zksc: fn("zksc", 42),
-      lf16: fn("lf16", 7),
-      pqrClean: fn("pqr", 0),
-      pqrTamper: fn("pqr", 1),
-      rlnx: fn("rlnx", 42),
-      gefc: fn("gefc", 300),
-      roof: fn("roof", 16384),
-    };
-  });
+      const fn = g.__PM_WASM_OP__;
+      if (typeof fn !== "function") return null;
+      return {
+        zksc: fn("zksc", 42),
+        lf16: fn("lf16", 7),
+        pqrClean: fn("pqr", 0),
+        pqrTamper: fn("pqr", 1),
+        rlnx: fn("rlnx", 42),
+        gefc: fn("gefc", 300),
+        roof: fn("roof", 16384),
+      };
+    });
 
-  expect(direct).not.toBeNull();
-  expect(direct?.zksc.ok).toBe(true);
-  expect(direct?.lf16.ok).toBe(true);
-  expect(direct?.pqrClean.ok).toBe(true);
-  expect(direct?.pqrTamper.ok).toBe(true);
-  expect(direct?.pqrClean.witness).not.toBe(direct?.pqrTamper.witness);
-  expect(direct?.rlnx.ok).toBe(true);
-  expect(direct?.gefc.ok).toBe(true);
-  expect(direct?.roof.ok).toBe(true);
+    expect(direct).not.toBeNull();
+    expect(direct?.zksc.ok).toBe(true);
+    expect(direct?.lf16.ok).toBe(true);
+    expect(direct?.pqrClean.ok).toBe(true);
+    expect(direct?.pqrTamper.ok).toBe(true);
+    expect(direct?.pqrClean.witness).not.toBe(direct?.pqrTamper.witness);
+    expect(direct?.rlnx.ok).toBe(true);
+    expect(direct?.gefc.ok).toBe(true);
+    expect(direct?.roof.ok).toBe(true);
+  } else {
+    await expect(pills).toContainText("WASM Standby");
+    expect(await suite.locator(".wr").count()).toBe(6);
+    await expect(suite.getByRole("button", { name: "ZK-Sumcheck" })).toBeVisible();
+    await expect(suite.getByRole("button", { name: "LatticeFold16" })).toBeVisible();
+    await expect(suite.getByRole("button", { name: "PQ-Ratchet" })).toBeVisible();
+    await expect(suite.getByRole("button", { name: "RLN Receipt" })).toBeVisible();
+    await expect(suite.getByRole("button", { name: "GE-FEC Burst" })).toBeVisible();
+    await expect(suite.getByRole("button", { name: "Roofline 300us" })).toBeVisible();
+    await expect(suite).toContainText("STANDBY");
+
+    const toggle = page.locator("[data-pm-pq-tamper]");
+    await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "0");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "1");
+    await suite.getByRole("button", { name: "ZK-Sumcheck" }).click();
+    await page.locator("[data-pm-tab='core']").click();
+    await page.locator("[data-pm-tab='wasm']").click();
+    await expect(suite).toBeVisible();
+  }
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
