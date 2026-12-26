@@ -2,6 +2,7 @@ use crate::MAX_WIRE_PAYLOAD_BYTES;
 use crate::field_ext2::{Ext2, INV_2_M61, INV_4_M61, P61, m61_mul};
 use crate::folding_hypernova::Bisection16State;
 use crate::multilinear_sumcheck::eval_deg2_from_012;
+use crate::{MAX_ZK_SUMCHECK_VARS, MIN_SOUNDNESS_BITS_AT_V20, SeparableMaskPoly, SoundnessBudget};
 
 #[kani::proof]
 fn proof_m61_inv_constants_exact() {
@@ -16,7 +17,9 @@ fn proof_ext2_karatsuba_matches_schoolbook_and_sqr() {
     let i1: usize = kani::any();
     let i2: usize = kani::any();
     let i3: usize = kani::any();
-    if !(i0 < 6 && i1 < 6 && i2 < 6 && i3 < 6) { return; }
+    if !(i0 < 6 && i1 < 6 && i2 < 6 && i3 < 6) {
+        return;
+    }
     let a0 = vals[i0];
     let a1 = vals[i1];
     let b0 = vals[i2];
@@ -34,7 +37,9 @@ fn proof_ext2_karatsuba_matches_schoolbook_and_sqr() {
 #[kani::proof]
 fn proof_sumcheck_wire_size_bounded_for_up_to_2pow34() {
     let num_rounds: usize = kani::any();
-    if !(num_rounds <= 34) { return; }
+    if !(num_rounds <= 34) {
+        return;
+    }
     let wire_bytes = num_rounds * 32 + 32;
     assert!(wire_bytes <= MAX_WIRE_PAYLOAD_BYTES);
 }
@@ -53,6 +58,65 @@ fn proof_deg2_lagrange_interpolation_exact_at_0_1_2() {
 #[kani::unwind(8)]
 fn proof_bisection_16ary_2pow20_terminates_in_5_rounds() {
     let ops: u64 = kani::any();
-    if !(ops >= 1 && ops <= (1u64 << 20)) { return; }
+    if !(ops >= 1 && ops <= (1u64 << 20)) {
+        return;
+    }
     assert!(Bisection16State::max_rounds_for_ops(ops) <= 5);
+}
+
+#[kani::proof]
+fn proof_zk_soundness_budget_v1_to_v20() {
+    let v: usize = usize::from(kani::any::<u8>() & 31);
+    let p_sq = (P61 as u128) * (P61 as u128);
+    if v >= 1 && v <= MAX_ZK_SUMCHECK_VARS {
+        let Ok(budget) = SoundnessBudget::for_vars(v) else {
+            kani::assert(false, "valid v must pass soundness budget");
+            return;
+        };
+        let lhs = (1u128 + 3u128 * (v as u128)) * (1u128 << 100);
+        assert!(lhs < p_sq);
+        assert!(budget.soundness_bits >= MIN_SOUNDNESS_BITS_AT_V20);
+    } else {
+        assert!(SoundnessBudget::for_vars(v).is_err());
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn proof_zk_mask_round_sum_consistency() {
+    let table: [u64; 8] = [0, 1, 2, 7, 65_535, (1u64 << 31) - 1, P61 - 2, P61 - 1];
+    let pick = |b: u8| -> u64 { table[usize::from(b & 7)] };
+    let a0 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    let c0 = [
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+    ];
+    let c1 = [
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(pick(kani::any()), pick(kani::any())),
+    ];
+    let Ok(mask) = SeparableMaskPoly::<2>::from_parts(2, a0, [c0, c1]) else {
+        kani::assert(false, "canonical corners must build mask");
+        return;
+    };
+    let g_sum = mask.hypercube_sum();
+    let Ok(g0) = mask.round_poly(0, &[]) else {
+        kani::assert(false, "round 0 must succeed");
+        return;
+    };
+    assert!(g0.eval_sum_01() == g_sum);
+    let r0 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    let Ok(g1) = mask.round_poly(1, &[r0]) else {
+        kani::assert(false, "round 1 must succeed");
+        return;
+    };
+    assert!(g1.eval_sum_01() == g0.eval(r0));
+    let r1 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    let Ok(g_eval) = mask.eval(&[r0, r1]) else {
+        kani::assert(false, "final eval must succeed");
+        return;
+    };
+    assert!(g1.eval(r1) == g_eval);
 }

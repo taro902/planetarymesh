@@ -207,3 +207,57 @@ fn proof_sab_cl23_alignment_and_boundaries() {
     let abs_byte = abs_i32 * 4;
     assert!(abs_byte >= 2_944 && abs_byte + 4 <= 3_072);
 }
+
+#[kani::proof]
+fn proof_balanced_base16_roundtrip_and_bounds() {
+    let mag: i32 = i32::from(kani::any::<u16>() & 0x3FFF);
+    let neg: bool = kani::any();
+    let val: i32 = if neg { -mag } else { mag };
+    let Ok(digits) = crate::balanced_base16_decomp(val) else {
+        kani::assert(false, "in-range value must decompose");
+        return;
+    };
+    let mut k = 0usize;
+    while k < 4 {
+        assert!(digits[k] >= -8 && digits[k] <= 7);
+        k += 1;
+    }
+    let Ok(rebuilt) = crate::balanced_base16_recompose(digits) else {
+        kani::assert(false, "canonical digits must recompose");
+        return;
+    };
+    assert!(rebuilt == val);
+
+    let oob: i32 = 16_384 + i32::from(kani::any::<u8>());
+    assert!(crate::balanced_base16_decomp(oob).is_err());
+    assert!(crate::balanced_base16_decomp(-oob).is_err());
+}
+
+#[kani::proof]
+#[kani::unwind(17)]
+fn proof_fold_batch16_norm_reset() {
+    let mut acc: i32 = 0;
+    let mut idx = 0usize;
+    while idx < KANI_FOLD_ARITY_16 {
+        let sign_bit: u8 = kani::any::<u8>() & 1;
+        let c: i32 = if sign_bit == 0 { -1 } else { 1 };
+        let w: i32 = i32::from(kani::any::<i8>());
+        acc += c * w;
+        idx += 1;
+    }
+    assert!(acc >= -2_048 && acc <= 2_048);
+    assert!(crate::check_raw_norm_envelope(i64::from(acc), 2_048) == Ok(acc));
+    assert!(crate::check_raw_norm_envelope(2_049, 2_048).is_err());
+    let Ok(digits) = crate::balanced_base16_decomp(acc) else {
+        kani::assert(false, "bounded folded norm must decompose");
+        return;
+    };
+    let mut k = 0usize;
+    while k < 4 {
+        let d = i32::from(digits[k]);
+        assert!(d >= -8 && d <= 7);
+        assert!(d.abs() <= 8);
+        k += 1;
+    }
+    assert!(crate::balanced_base16_recompose(digits) == Ok(acc));
+}

@@ -7,6 +7,8 @@ pub mod ajtai_ring_commit;
 pub mod latticefold_16ary;
 pub mod wire_lattice_pcd;
 
+use alloc::vec::Vec;
+
 pub const SAB_TOTAL_BYTES: usize = pm_abi::SAB_TOTAL_BYTES;
 pub const SAB_CACHE_LINE_BYTES: usize = pm_abi::CACHE_LINE_BYTES;
 pub const SAB_CL23_BYTE_OFFSET: usize = 2_944;
@@ -34,6 +36,15 @@ pub const LEAVES_DEPTH_5: u64 = 1_048_576;
 pub const GAIN_VS_4ARY_D4: u64 = 256;
 pub const GAIN_VS_4ARY_D5: u64 = 1_024;
 
+pub const BALANCED_BASE16_DIGITS: usize = 4;
+pub const BALANCED_BASE16_MIN_DIGIT: i8 = -8;
+pub const BALANCED_BASE16_MAX_DIGIT: i8 = 7;
+pub const BALANCED_BASE16_NORM_RESET: i32 = 8;
+pub const FOLD_CHALLENGE_L1_MAX: u32 = 16;
+pub const FOLD_RAW_NORM_SLACK_MAX: i32 = 2_048;
+pub const BALANCED_BASE16_HARD_CAP: i32 = 16_383;
+pub const LATTICEFOLD_TREE_DEPTH: usize = 5;
+
 const _: () = {
     assert!(SAB_TOTAL_BYTES == 5_115_904);
     assert!(SAB_CACHE_LINE_BYTES == 128);
@@ -44,6 +55,9 @@ const _: () = {
     assert!(WIRE_MAX_FRAME_BYTES == 1_152);
     assert!(WIRE_MAX_FRAME_BYTES < IPV6_MIN_MTU_BYTES);
     assert!(DECOMP_BASIS_B * DECOMP_BASIS_B * DECOMP_BASIS_B > RING_Q);
+    assert!(BALANCED_BASE16_HARD_CAP == (1i32 << 14) - 1);
+    assert!(FOLD_RAW_NORM_SLACK_MAX < BALANCED_BASE16_HARD_CAP);
+    assert!(LEAVES_DEPTH_5 == 1_048_576);
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +76,229 @@ pub enum LatticePcdError {
     TelemetryMagicMismatch,
     TelemetryChecksumMismatch,
     ArithmeticOverflow,
+}
+
+#[inline]
+pub fn balanced_base16_decomp(val: i32) -> Result<[i8; BALANCED_BASE16_DIGITS], LatticePcdError> {
+    if !(-BALANCED_BASE16_HARD_CAP..=BALANCED_BASE16_HARD_CAP).contains(&val) {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    let mut v = val;
+    let mut digits = [0i8; BALANCED_BASE16_DIGITS];
+    for slot in &mut digits {
+        let rem = v.rem_euclid(16);
+        let d = if rem >= 8 { rem - 16 } else { rem };
+        *slot = d as i8;
+        v = (v - d) / 16;
+    }
+    if v != 0 {
+        return Err(LatticePcdError::InvalidDecomposition);
+    }
+    Ok(digits)
+}
+
+#[inline]
+pub fn balanced_base16_recompose(
+    digits: [i8; BALANCED_BASE16_DIGITS],
+) -> Result<i32, LatticePcdError> {
+    for &d in &digits {
+        if !(BALANCED_BASE16_MIN_DIGIT..=BALANCED_BASE16_MAX_DIGIT).contains(&d) {
+            return Err(LatticePcdError::InvalidDecomposition);
+        }
+    }
+    let acc = i32::from(digits[0])
+        + i32::from(digits[1]) * 16
+        + i32::from(digits[2]) * 256
+        + i32::from(digits[3]) * 4_096;
+    if !(-BALANCED_BASE16_HARD_CAP..=BALANCED_BASE16_HARD_CAP).contains(&acc) {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    Ok(acc)
+}
+
+#[inline]
+pub fn check_raw_norm_envelope(val: i64, slack_limit: i32) -> Result<i32, LatticePcdError> {
+    if !(0..=BALANCED_BASE16_HARD_CAP).contains(&slack_limit) {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    let mag = val.unsigned_abs();
+    if mag >= (BALANCED_BASE16_HARD_CAP as u64) {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    if mag > (slack_limit as u64) {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    Ok(val as i32)
+}
+
+#[inline]
+pub fn validate_sparse_challenge_l1(
+    challenges: &[i8; FOLD_ARITY_16],
+    l1_limit: u32,
+) -> Result<u32, LatticePcdError> {
+    let mut l1 = 0u32;
+    for &c in challenges {
+        let mag = i32::from(c).unsigned_abs();
+        l1 = l1
+            .checked_add(mag)
+            .ok_or(LatticePcdError::ArithmeticOverflow)?;
+    }
+    if l1 > l1_limit {
+        return Err(LatticePcdError::NormBoundExceeded);
+    }
+    Ok(l1)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldBatch16LevelResult {
+    pub level: u32,
+    pub raw_witness: Vec<i32>,
+    pub raw_linf_norm: i32,
+    pub digits: Vec<[i8; BALANCED_BASE16_DIGITS]>,
+    pub reset_linf_norm: i32,
+    pub challenge_l1_norm: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoldBatch16Aggregator {
+    pub max_depth: u32,
+    pub current_level: u32,
+    pub norm_slack_limit: i32,
+    pub hard_cap: i32,
+    pub challenge_l1_limit: u32,
+    pub total_leaves: u64,
+    pub level_raw_norms: [i32; LATTICEFOLD_TREE_DEPTH],
+    pub level_reset_norms: [i32; LATTICEFOLD_TREE_DEPTH],
+}
+
+impl FoldBatch16Aggregator {
+    pub const fn new_depth5() -> Self {
+        Self {
+            max_depth: LATTICEFOLD_TREE_DEPTH as u32,
+            current_level: 0,
+            norm_slack_limit: FOLD_RAW_NORM_SLACK_MAX,
+            hard_cap: BALANCED_BASE16_HARD_CAP,
+            challenge_l1_limit: FOLD_CHALLENGE_L1_MAX,
+            total_leaves: LEAVES_DEPTH_5,
+            level_raw_norms: [0i32; LATTICEFOLD_TREE_DEPTH],
+            level_reset_norms: [0i32; LATTICEFOLD_TREE_DEPTH],
+        }
+    }
+
+    pub const fn with_slack_limit(norm_slack_limit: i32) -> Result<Self, LatticePcdError> {
+        if norm_slack_limit < 0 || norm_slack_limit > BALANCED_BASE16_HARD_CAP {
+            return Err(LatticePcdError::NormBoundExceeded);
+        }
+        Ok(Self {
+            norm_slack_limit,
+            ..Self::new_depth5()
+        })
+    }
+
+    pub const fn is_complete(&self) -> bool {
+        self.current_level == self.max_depth
+    }
+
+    pub fn fold_level(
+        &mut self,
+        challenges: &[i8; FOLD_ARITY_16],
+        children: &[&[i32]; FOLD_ARITY_16],
+    ) -> Result<FoldBatch16LevelResult, LatticePcdError> {
+        if self.current_level >= self.max_depth {
+            return Err(LatticePcdError::InvalidDepth);
+        }
+        let challenge_l1_norm = validate_sparse_challenge_l1(challenges, self.challenge_l1_limit)?;
+        let dim = children[0].len();
+        if dim == 0 {
+            return Err(LatticePcdError::InvalidDecomposition);
+        }
+        for child in children {
+            if child.len() != dim {
+                return Err(LatticePcdError::InvalidDecomposition);
+            }
+            for &coord in *child {
+                if coord.unsigned_abs() >= (self.hard_cap as u32) {
+                    return Err(LatticePcdError::NormBoundExceeded);
+                }
+            }
+        }
+
+        let mut raw_witness = Vec::with_capacity(dim);
+        let mut digits = Vec::with_capacity(dim);
+        let mut raw_linf_norm = 0i32;
+        let mut reset_linf_norm = 0i32;
+
+        for j in 0..dim {
+            let mut acc = 0i64;
+            for i in 0..FOLD_ARITY_16 {
+                let term = i64::from(challenges[i])
+                    .checked_mul(i64::from(children[i][j]))
+                    .ok_or(LatticePcdError::ArithmeticOverflow)?;
+                acc = acc
+                    .checked_add(term)
+                    .ok_or(LatticePcdError::ArithmeticOverflow)?;
+            }
+            let raw = check_raw_norm_envelope(acc, self.norm_slack_limit)?;
+            let mag = raw.abs();
+            if mag > raw_linf_norm {
+                raw_linf_norm = mag;
+            }
+            let d = balanced_base16_decomp(raw)?;
+            for &dk in &d {
+                let dmag = i32::from(dk).abs();
+                if dmag > reset_linf_norm {
+                    reset_linf_norm = dmag;
+                }
+            }
+            if reset_linf_norm > BALANCED_BASE16_NORM_RESET {
+                return Err(LatticePcdError::NormBoundExceeded);
+            }
+            raw_witness.push(raw);
+            digits.push(d);
+        }
+
+        let level = self.current_level;
+        self.level_raw_norms[level as usize] = raw_linf_norm;
+        self.level_reset_norms[level as usize] = reset_linf_norm;
+        self.current_level += 1;
+
+        Ok(FoldBatch16LevelResult {
+            level,
+            raw_witness,
+            raw_linf_norm,
+            digits,
+            reset_linf_norm,
+            challenge_l1_norm,
+        })
+    }
+
+    pub fn recompose_level_digits(
+        digits: &[[i8; BALANCED_BASE16_DIGITS]],
+    ) -> Result<Vec<i32>, LatticePcdError> {
+        let mut out = Vec::with_capacity(digits.len());
+        for &d in digits {
+            out.push(balanced_base16_recompose(d)?);
+        }
+        Ok(out)
+    }
+
+    pub fn next_digit_plane(
+        digits: &[[i8; BALANCED_BASE16_DIGITS]],
+        plane: usize,
+    ) -> Result<Vec<i32>, LatticePcdError> {
+        if plane >= BALANCED_BASE16_DIGITS {
+            return Err(LatticePcdError::InvalidDecomposition);
+        }
+        let mut out = Vec::with_capacity(digits.len());
+        for d in digits {
+            let v = d[plane];
+            if !(BALANCED_BASE16_MIN_DIGIT..=BALANCED_BASE16_MAX_DIGIT).contains(&v) {
+                return Err(LatticePcdError::InvalidDecomposition);
+            }
+            out.push(i32::from(v));
+        }
+        Ok(out)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,6 +409,7 @@ impl SabCl23Telemetry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
 
     #[test]
     fn sab_cl23_alignment_and_roundtrip() -> Result<(), LatticePcdError> {
@@ -224,6 +462,280 @@ mod tests {
             Err(LatticePcdError::TelemetryChecksumMismatch)
         );
         Ok(())
+    }
+
+    #[test]
+    fn balanced_base16_boundary_roundtrips() -> Result<(), LatticePcdError> {
+        let edges = [-16_383, -2_048, -9, -8, -1, 0, 1, 7, 8, 2_048, 16_383];
+        for &v in &edges {
+            let digits = balanced_base16_decomp(v)?;
+            for &d in &digits {
+                assert!((-8..=7).contains(&d));
+            }
+            assert_eq!(balanced_base16_recompose(digits)?, v);
+        }
+        assert_eq!(balanced_base16_decomp(8)?, [-8, 1, 0, 0]);
+        assert_eq!(balanced_base16_decomp(-8)?, [-8, 0, 0, 0]);
+        assert_eq!(balanced_base16_decomp(-9)?, [7, -1, 0, 0]);
+        assert_eq!(balanced_base16_decomp(16_383)?, [-1, 0, 0, 4]);
+        assert_eq!(balanced_base16_decomp(-16_383)?, [1, 0, 0, -4]);
+        Ok(())
+    }
+
+    #[test]
+    fn balanced_base16_exhaustive_full_domain() -> Result<(), LatticePcdError> {
+        for v in -BALANCED_BASE16_HARD_CAP..=BALANCED_BASE16_HARD_CAP {
+            let d = balanced_base16_decomp(v)?;
+            for &dk in &d {
+                assert!((-8..=7).contains(&dk));
+            }
+            assert_eq!(balanced_base16_recompose(d)?, v);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn balanced_base16_rejects_out_of_range_and_bad_digits() {
+        assert_eq!(
+            balanced_base16_decomp(16_384),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            balanced_base16_decomp(-16_384),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            balanced_base16_decomp(i32::MAX),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            balanced_base16_decomp(i32::MIN),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            balanced_base16_recompose([8, 0, 0, 0]),
+            Err(LatticePcdError::InvalidDecomposition)
+        );
+        assert_eq!(
+            balanced_base16_recompose([-9, 0, 0, 0]),
+            Err(LatticePcdError::InvalidDecomposition)
+        );
+        assert_eq!(
+            balanced_base16_recompose([0, 0, 0, 4]),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            balanced_base16_recompose([0, 0, 0, -4]),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+    }
+
+    #[test]
+    fn check_raw_norm_envelope_slack_and_hard_cap() -> Result<(), LatticePcdError> {
+        assert_eq!(check_raw_norm_envelope(2_048, 2_048)?, 2_048);
+        assert_eq!(check_raw_norm_envelope(-2_048, 2_048)?, -2_048);
+        assert_eq!(
+            check_raw_norm_envelope(2_049, 2_048),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            check_raw_norm_envelope(-2_049, 2_048),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(check_raw_norm_envelope(16_382, 16_383)?, 16_382);
+        assert_eq!(
+            check_raw_norm_envelope(16_383, 16_383),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            check_raw_norm_envelope(-16_383, 16_383),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_full_depth5_aggregation_resets_norm() -> Result<(), LatticePcdError> {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        assert_eq!(agg.total_leaves, LEAVES_DEPTH_5);
+        assert!(!agg.is_complete());
+        let challenges: [i8; FOLD_ARITY_16] = [
+            1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1,
+        ];
+        let mut cur_plane = vec![127, -128, 64, -64];
+        for level in 0..5u32 {
+            let children: [&[i32]; FOLD_ARITY_16] = [&cur_plane; FOLD_ARITY_16];
+            let res = agg.fold_level(&challenges, &children)?;
+            assert_eq!(res.level, level);
+            assert_eq!(res.challenge_l1_norm, 16);
+            assert!(res.raw_linf_norm <= FOLD_RAW_NORM_SLACK_MAX);
+            assert!(res.reset_linf_norm <= BALANCED_BASE16_NORM_RESET);
+            assert_eq!(
+                FoldBatch16Aggregator::recompose_level_digits(&res.digits)?,
+                res.raw_witness
+            );
+            cur_plane = FoldBatch16Aggregator::next_digit_plane(&res.digits, 0)?;
+        }
+        assert!(agg.is_complete());
+        let extra: [&[i32]; FOLD_ARITY_16] = [&cur_plane; FOLD_ARITY_16];
+        assert_eq!(
+            agg.fold_level(&challenges, &extra),
+            Err(LatticePcdError::InvalidDepth)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_adv_norm_slack_overflow_2049_rejected() -> Result<(), LatticePcdError> {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let mut challenges = [0i8; FOLD_ARITY_16];
+        challenges[0] = 1;
+        let w_over = [2_049i32, 0, 0, 0];
+        let w_zero = [0i32; 4];
+        let children: [&[i32]; FOLD_ARITY_16] = [
+            &w_over, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero,
+            &w_zero, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero, &w_zero,
+        ];
+        assert_eq!(
+            agg.fold_level(&challenges, &children),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(agg.current_level, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_adv_negative_norm_slack_overflow_rejected() -> Result<(), LatticePcdError> {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let mut challenges = [0i8; FOLD_ARITY_16];
+        challenges[0] = -1;
+        challenges[1] = -1;
+        let w0 = [1_025i32, 0];
+        let w1 = [1_024i32, 0];
+        let wz = [0i32; 2];
+        let children: [&[i32]; FOLD_ARITY_16] = [
+            &w0, &w1, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz,
+        ];
+        assert_eq!(
+            agg.fold_level(&challenges, &children),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_adv_hard_cap_16383_rejected() -> Result<(), LatticePcdError> {
+        let mut agg = FoldBatch16Aggregator::with_slack_limit(BALANCED_BASE16_HARD_CAP)?;
+        let mut challenges = [0i8; FOLD_ARITY_16];
+        challenges[0] = 1;
+        challenges[1] = 1;
+        let w0 = [10_000i32];
+        let w1 = [6_383i32];
+        let wz = [0i32];
+        let children: [&[i32]; FOLD_ARITY_16] = [
+            &w0, &w1, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz,
+        ];
+        assert_eq!(
+            agg.fold_level(&challenges, &children),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_adv_challenge_l1_norm_gt_16_rejected() {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let w = [1i32; 2];
+        let children: [&[i32]; FOLD_ARITY_16] = [&w; FOLD_ARITY_16];
+        let mut c17 = [1i8; FOLD_ARITY_16];
+        c17[0] = 2;
+        assert_eq!(
+            agg.fold_level(&c17, &children),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        let mut c_min = [0i8; FOLD_ARITY_16];
+        c_min[0] = i8::MIN;
+        assert_eq!(
+            agg.fold_level(&c_min, &children),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+    }
+
+    #[test]
+    fn fold_batch16_adv_child_dim_mismatch_and_empty_rejected() {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let challenges = [0i8; FOLD_ARITY_16];
+        let empty: [&[i32]; FOLD_ARITY_16] = [&[]; FOLD_ARITY_16];
+        assert_eq!(
+            agg.fold_level(&challenges, &empty),
+            Err(LatticePcdError::InvalidDecomposition)
+        );
+        let w2 = [1i32, 2];
+        let w3 = [1i32, 2, 3];
+        let mismatch: [&[i32]; FOLD_ARITY_16] = [
+            &w2, &w3, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2, &w2,
+        ];
+        assert_eq!(
+            agg.fold_level(&challenges, &mismatch),
+            Err(LatticePcdError::InvalidDecomposition)
+        );
+    }
+
+    #[test]
+    fn fold_batch16_recompose_level_digits_exact_and_plane_bounds() -> Result<(), LatticePcdError> {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let mut challenges = [0i8; FOLD_ARITY_16];
+        challenges[0] = 2;
+        challenges[1] = -3;
+        let w0 = [500i32, -500, 1_024, -1_024];
+        let w1 = [300i32, 200, 0, 0];
+        let wz = [0i32; 4];
+        let children: [&[i32]; FOLD_ARITY_16] = [
+            &w0, &w1, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz,
+        ];
+        let res = agg.fold_level(&challenges, &children)?;
+        assert_eq!(res.raw_witness, vec![100, -1_600, 2_048, -2_048]);
+        assert_eq!(res.raw_linf_norm, 2_048);
+        assert!(res.reset_linf_norm <= 8);
+        assert_eq!(
+            FoldBatch16Aggregator::recompose_level_digits(&res.digits)?,
+            res.raw_witness
+        );
+        for plane in 0..BALANCED_BASE16_DIGITS {
+            let p = FoldBatch16Aggregator::next_digit_plane(&res.digits, plane)?;
+            for &coord in &p {
+                assert!((-8..=7).contains(&coord));
+            }
+        }
+        assert_eq!(
+            FoldBatch16Aggregator::next_digit_plane(&res.digits, BALANCED_BASE16_DIGITS),
+            Err(LatticePcdError::InvalidDecomposition)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fold_batch16_adv_extreme_i32_child_overflow_safe() {
+        let mut agg = FoldBatch16Aggregator::new_depth5();
+        let mut challenges = [0i8; FOLD_ARITY_16];
+        challenges[0] = 1;
+        let w_max = [i32::MAX];
+        let w_min = [i32::MIN];
+        let wz = [0i32];
+        let c1: [&[i32]; FOLD_ARITY_16] = [
+            &w_max, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz,
+        ];
+        let c2: [&[i32]; FOLD_ARITY_16] = [
+            &w_min, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz, &wz,
+        ];
+        assert_eq!(
+            agg.fold_level(&challenges, &c1),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
+        assert_eq!(
+            agg.fold_level(&challenges, &c2),
+            Err(LatticePcdError::NormBoundExceeded)
+        );
     }
 }
 

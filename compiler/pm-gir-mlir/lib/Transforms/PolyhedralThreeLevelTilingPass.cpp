@@ -4,14 +4,38 @@
 
 #include "mlir/Pass/Pass.h"
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
 namespace mlir::pmgir {
 
 namespace {
 
 constexpr uint32_t kMinWorkgroupSmemBytes = 2048u;
+constexpr uint32_t kSmemAlignmentBytes = 16u;
+
+bool computeTileSmemBytes(uint32_t wgM, uint32_t wgN, uint32_t wgK, bool doubleBuffered,
+                          uint64_t &outBytes) {
+  const uint64_t aElems = static_cast<uint64_t>(wgM) * static_cast<uint64_t>(wgK);
+  const uint64_t bElems = static_cast<uint64_t>(wgK) * static_cast<uint64_t>(wgN);
+  if (aElems > std::numeric_limits<uint64_t>::max() - bElems) {
+    return false;
+  }
+  const uint64_t sumElems = aElems + bElems;
+  const uint64_t factor = doubleBuffered ? 8ULL : 4ULL;
+  if (sumElems > std::numeric_limits<uint64_t>::max() / factor) {
+    return false;
+  }
+  outBytes = sumElems * factor;
+  return true;
+}
 
 TileScheduleAttr selectOptimalSchedule(MLIRContext *ctx, int64_t m, int64_t n, int64_t k,
                                        HardwareProfileAttr hwProfile) {
+  if (m <= 0 || n <= 0 || k <= 0) {
+    return TileScheduleAttr{};
+  }
   const uint32_t smemBudget =
       hwProfile ? std::min(hwProfile.getMaxSmemBytes(), kPortableWorkgroupSmemLimitBytes)
                 : kPortableWorkgroupSmemLimitBytes;
@@ -25,17 +49,27 @@ TileScheduleAttr selectOptimalSchedule(MLIRContext *ctx, int64_t m, int64_t n, i
   uint32_t wgK = (k >= 32 && smemBudget >= 16384u && wgM == 32u && wgN == 32u) ? 32u : 16u;
 
   bool doubleBuffered = true;
-  uint64_t needed = 2ULL * (static_cast<uint64_t>(wgM) * wgK + static_cast<uint64_t>(wgK) * wgN) * 4ULL;
-  if (needed > smemBudget) {
+  uint64_t needed = 0ULL;
+  if (!computeTileSmemBytes(wgM, wgN, wgK, true, needed) || needed > smemBudget) {
     doubleBuffered = false;
-    needed = (static_cast<uint64_t>(wgM) * wgK + static_cast<uint64_t>(wgK) * wgN) * 4ULL;
+    if (!computeTileSmemBytes(wgM, wgN, wgK, false, needed)) {
+      return TileScheduleAttr{};
+    }
   }
-  while (needed > smemBudget && wgM > 16u) {
-    wgM /= 2u;
-    wgN /= 2u;
-    needed = (static_cast<uint64_t>(wgM) * wgK + static_cast<uint64_t>(wgK) * wgN) * 4ULL;
+  while (needed > smemBudget && (wgM > 16u || wgN > 16u)) {
+    if (wgM > 16u) {
+      wgM /= 2u;
+    }
+    if (wgN > 16u) {
+      wgN /= 2u;
+    }
+    if (!computeTileSmemBytes(wgM, wgN, wgK, false, needed)) {
+      return TileScheduleAttr{};
+    }
   }
-  if (needed > smemBudget) {
+  if (needed < kMinWorkgroupSmemBytes || needed > smemBudget ||
+      needed > std::numeric_limits<uint32_t>::max() ||
+      (needed % kSmemAlignmentBytes) != 0ULL) {
     return TileScheduleAttr{};
   }
 

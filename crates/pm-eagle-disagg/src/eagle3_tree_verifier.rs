@@ -49,7 +49,7 @@ pub fn q24_div(num: u64, den: u64) -> Result<u64, EagleDisaggError> {
         return Err(EagleDisaggError::DivisionByZero);
     }
     let scaled = (u128::from(num) << Q24_SHIFT) / u128::from(den);
-    Ok(scaled as u64)
+    u64::try_from(scaled).map_err(|_| EagleDisaggError::ArithmeticOverflow)
 }
 
 pub fn compute_p_eff_q24(branches_m: usize, alpha_q24: u32) -> Result<u32, EagleDisaggError> {
@@ -298,6 +298,13 @@ mod tests {
         assert_eq!(sat.e_tree_q24, u64::MAX);
         let max_zero_cost = evaluate_eagle3_speedup(EAGLE3_BRANCHES_M, usize::MAX, Q24_ONE, 0)?;
         assert_eq!(max_zero_cost.speedup_x100, u32::MAX);
+        Ok(())
+    }
+
+    #[test]
+    fn q24_div_rejects_u64_overflow_without_truncation() -> Result<(), EagleDisaggError> {
+        assert_eq!(q24_div(u64::MAX, 1), Err(EagleDisaggError::ArithmeticOverflow));
+        assert_eq!(q24_div(u64::MAX, u64::from(Q24_ONE)), Ok(u64::MAX));
         Ok(())
     }
 }

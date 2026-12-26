@@ -10,10 +10,11 @@
 <body>
   <div id="pm-cockpit-mount"></div>
   <script type="module">
-    import { bootstrapSabMemory, instantiatePlanetaryWasm, validateSabControlWords } from "/browser-shim/index.js";
+    import { bootstrapSabMemory, createWasmVerifySuiteRpc, instantiatePlanetaryWasm, validateSabControlWords } from "/browser-shim/index.js";
     import { mountPlanetaryMeshCockpit } from "/dist/index.js";
 
     let cachedWasm = null;
+    let verifyRpc = null;
     let scratchPtr = -1;
     let sabRef = null;
     const Q824 = 16777216n;
@@ -264,6 +265,38 @@
             magic,
           );
         }
+        if (op === "zksc" || op === "lf16" || op === "pqr" || op === "rlnx" || op === "gefc" || op === "roof") {
+          if (verifyRpc === null) verifyRpc = createWasmVerifySuiteRpc(cachedWasm, base + 8192);
+          if (verifyRpc === null) return missOp(op, "Verify RPC unavailable");
+          if (op === "zksc") {
+            const res = verifyRpc.zkSumcheckSelfVerify(20, BigInt(Number.isFinite(arg) && arg > 0 ? Math.trunc(arg) : 42));
+            if (res === null) return missOp(op, "zksc failed");
+            return done(res.soundnessBits >= 116, res.soundnessBits, "v=20 " + res.soundnessBits + "b (>116)", "r=" + res.rounds + " H=" + hex32(res.claimHLo), "crates/pm-zk-sumcheck/src/lib.rs", res.soundnessBits, res.rounds);
+          }
+          if (op === "lf16") {
+            const res = verifyRpc.latticeFold16BatchVerify(BigInt(Number.isFinite(arg) && arg > 0 ? Math.trunc(arg) : 7));
+            if (res === null) return missOp(op, "lf16 failed");
+            return done(res.levels === 5 && res.maxResetNorm <= 8 && res.overflowRejected, res.maxResetNorm, "d=" + res.levels + " |w|<=" + res.maxResetNorm + " (<=2048)", "ovf_rej=1 leaves=" + res.depth5Leaves, "crates/pm-lattice-pcd/src/lib.rs", res.maxResetNorm, res.levels);
+          }
+          if (op === "pqr") {
+            const res = verifyRpc.pqRatchetStepVerify(1n, arg === 1);
+            if (res === null) return missOp(op, "pqr failed");
+            return done(res.ok, res.statusCode, (res.tampered ? "TAMPER rc=2 " : "OK rc=1 ") + res.digestHex.slice(0, 16), "1120B <1280B MTU", "crypto-zig/src/kem/pq_epoch_ratchet.zig", res.statusCode, res.tampered ? 1 : 0);
+          }
+          if (op === "rlnx") {
+            const res = verifyRpc.rlnSlashExtractVerify(BigInt(Number.isFinite(arg) && arg > 0 ? Math.trunc(arg) : 42));
+            if (res === null) return missOp(op, "rlnx failed");
+            return done(res.byteLength === 128 && res.magicHex === "504D534C", res.byteLength, "128B " + res.receiptHex.slice(0, 24).toUpperCase(), "magic=0x" + res.magicHex + " DAG-quarantine", "crates/pm-rln-dht/src/lib.rs", res.byteLength);
+          }
+          if (op === "gefc") {
+            const rClean = verifyRpc.fecGeAdaptStep(0, 5000);
+            const rBurst = verifyRpc.fecGeAdaptStep(300, 700);
+            return done(rClean === 4 && rBurst >= 36 && rBurst <= 64, rBurst, "clean R=" + rClean + " burst R=" + rBurst, "K=64 R in [4,64]", "crates/pm-fec-transport/src/lib.rs", rClean, rBurst);
+          }
+          const res = verifyRpc.rooflineSelectTile(16384, 256);
+          if (res === null) return missOp(op, "roof failed");
+          return done(res.perBatchUs <= 300 && res.microBatches >= 1, res.perBatchUs, res.bm + "x" + res.bn + "x" + res.bk + " " + res.perBatchUs + "us<=300", "batches=" + res.microBatches + " smem<=16384B", "crates/pm-wgsl-jit/src/lib.rs", res.perBatchUs, res.microBatches);
+        }
         return missOp(op, "Unknown op");
       } catch (err) {
         return missOp(op, err instanceof Error ? err.message : "WASM fault");
@@ -345,8 +378,9 @@
             tb: "core:Core|protocol:Protocol|wasm:WASM|safety:Safety",
             ch: "help|verify|probe|sab|fault lora|fault sybil|fault mtu|fault thermal|split 0.5|theme studio-light|theme gruvbox|export|clear",
             op: "ajtai:Ajtai Norm:3330|lora:LoRA Clip:10|dpf:DPF Share:3|tft:Tit-for-Tat:1000|sab:SAB CL17-24:0",
+            vs: "zksc:ZK-Sumcheck:42|lf16:LatticeFold16:7|pqr:PQ-Ratchet:0|rlnx:RLN Receipt:42|gefc:GE-FEC Burst:300|roof:Roofline 300us:16384",
             iv: "Ajtai |c| <= 1664 | Wire <= 1152 B < 1280 B IPv6 MTU | SAB = 5,115,904 B",
-            sp: "specs/coq [15] | specs/lean4 [31] | specs/proverif [15] | specs/tla [15] | specs/quint [12] | crates/*/proofs [21 Verus + 23 Kani] | specs/easycrypt [1 structural]",
+            sp: "specs/coq [16] | specs/lean4 [33] | specs/proverif [16] | specs/tla [16] | specs/quint [13] | crates/*/proofs [23 Verus + 23 Kani] | specs/easycrypt [1 structural]",
             sc: "cl0-cl12~128B CL~CL0-CL2 Planes:R/M/W,Epoch,SPSC Occ|CL3-CL4 Sched:FR Head,Anomaly,Quantum|CL5-CL8 Ext:ZK Bytes,JIT us,DAG Wave,OLIA cwnd|CL9-CL12 Core:MAC OK,IVC Folds,MoE Batch,PoST OK;cl13-cl16~4 CL~CL13 PCG-MPC:Parties,MAC OK,Aborts|CL14 HyperNova:Leaves,Proof B,Folds|CL15 Ternary KV:KV Used,Barriers,Wt Red.|CL16 PQ-Onion:ML-KEM,Peeled,FEC Rec;cl17-cl24~FNV-1a~CL17 MLA Latent:Ratio,Bytes/L|CL18 Prover:NTT us,SC us|CL19 EAGLE-3:Speedup,KV Xfer|CL20 MPC-FSS:DCF Dom,MAC OK|CL21 PQ-Sig:ML-DSA,Loops|CL22 RLN-DHT:Peers,Slashed|CL23 Lattice:Arity,Shmem B|CL24 LoRA/PIR:Rank,Shards",
             wv: "WASM Status|Shared Memory|ABI Version|SAB Bytes|Exports|Probes",
             lg: "en:EN|id:ID|zh:中文|ja:日本語|es:ES|de:DE",
@@ -357,7 +391,7 @@
             ek: "eagle3:0:0|mla:0:228|mega:0:3|fec:0:2",
             dk: "pau:Space|bak:[|fwd:]|inc:I",
             wl: "Live C-ABI|Standby|Shared (SAB)|Linear|None| fn|KV=| DPF=| TfT=",
-            pl: "COOP/COEP|COOP/COEP Off|SAB 5.1 MiB|WASM 67 fn|WASM Standby",
+            pl: "COOP/COEP|COOP/COEP Off|SAB 5.1 MiB|WASM 73 fn|WASM Standby",
             wf: "pm_abi_version=| pm_sab_total_bytes=| exports=| shared=| KV=| DPF=| TfT=",
           },
         });

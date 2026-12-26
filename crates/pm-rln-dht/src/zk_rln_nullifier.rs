@@ -10,15 +10,22 @@ const DOMAIN_RLN_SLOPE: u32 = 0x524C_4E02;
 const DOMAIN_RLN_NULLIFIER: u32 = 0x524C_4E03;
 const DOMAIN_RLN_SIGNAL: u32 = 0x524C_4E04;
 
+pub const fn fp61_reduce_ct(z: u64) -> u64 {
+    let s = (z & P61) + (z >> 61);
+    let folded = (s & P61) + (s >> 61);
+    let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
+    folded - (P61 & sub_mask)
+}
+
 pub const fn fp61_add(a: u64, b: u64) -> u64 {
-    let s = (a % P61) + (b % P61);
+    let s = fp61_reduce_ct(a) + fp61_reduce_ct(b);
     let folded = (s & P61) + (s >> 61);
     let sub_mask = 0u64.wrapping_sub((folded >= P61) as u64);
     folded - (P61 & sub_mask)
 }
 
 pub const fn fp61_neg(a: u64) -> u64 {
-    let r = a % P61;
+    let r = fp61_reduce_ct(a);
     let non_zero_mask = 0u64.wrapping_sub((r != 0) as u64);
     (P61 - r) & non_zero_mask
 }
@@ -27,8 +34,8 @@ pub const fn fp61_sub(a: u64, b: u64) -> u64 {
     fp61_add(a, fp61_neg(b))
 }
 
-pub const fn fp61_mul(a: u64, b: u64) -> u64 {
-    let prod = ((a % P61) as u128) * ((b % P61) as u128);
+pub const fn fp61_mul_ct(a: u64, b: u64) -> u64 {
+    let prod = (fp61_reduce_ct(a) as u128) * (fp61_reduce_ct(b) as u128);
     let lo = (prod as u64) & P61;
     let hi = (prod >> 61) as u64;
     let s = lo + hi;
@@ -37,26 +44,63 @@ pub const fn fp61_mul(a: u64, b: u64) -> u64 {
     folded - (P61 & sub_mask)
 }
 
+pub const fn fp61_mul(a: u64, b: u64) -> u64 {
+    fp61_mul_ct(a, b)
+}
+
+const fn fp61_sqr_n_ct(mut a: u64, n: u32) -> u64 {
+    let mut i = 0u32;
+    while i < n {
+        a = fp61_mul_ct(a, a);
+        i += 1;
+    }
+    a
+}
+
+pub const fn fp61_inv_ct(z: u64) -> u64 {
+    let x1 = fp61_reduce_ct(z);
+    let x2 = fp61_mul_ct(fp61_sqr_n_ct(x1, 1), x1);
+    let x3 = fp61_mul_ct(fp61_sqr_n_ct(x2, 1), x1);
+    let x6 = fp61_mul_ct(fp61_sqr_n_ct(x3, 3), x3);
+    let x7 = fp61_mul_ct(fp61_sqr_n_ct(x6, 1), x1);
+    let x14 = fp61_mul_ct(fp61_sqr_n_ct(x7, 7), x7);
+    let x28 = fp61_mul_ct(fp61_sqr_n_ct(x14, 14), x14);
+    let x29 = fp61_mul_ct(fp61_sqr_n_ct(x28, 1), x1);
+    let x58 = fp61_mul_ct(fp61_sqr_n_ct(x29, 29), x29);
+    let x59 = fp61_mul_ct(fp61_sqr_n_ct(x58, 1), x1);
+    let x61_m4 = fp61_sqr_n_ct(x59, 2);
+    fp61_mul_ct(x61_m4, x1)
+}
+
 pub const fn fp61_pow(base: u64, mut exp: u64) -> u64 {
     let mut acc: u64 = 1;
-    let mut cur: u64 = base % P61;
+    let mut cur: u64 = fp61_reduce_ct(base);
     while exp > 0 {
         if (exp & 1) == 1 {
-            acc = fp61_mul(acc, cur);
+            acc = fp61_mul_ct(acc, cur);
         }
-        cur = fp61_mul(cur, cur);
+        cur = fp61_mul_ct(cur, cur);
         exp >>= 1;
     }
     acc
 }
 
 pub fn fp61_inv(a: u64) -> Result<u64, RlnDhtError> {
-    let r = a % P61;
+    let r = fp61_reduce_ct(a);
     if r == 0 {
         return Err(RlnDhtError::ZeroDenominator);
     }
-    Ok(fp61_pow(r, P61 - 2))
+    Ok(fp61_inv_ct(r))
 }
+
+const _: () = {
+    assert!(fp61_inv_ct(0) == 0);
+    assert!(fp61_inv_ct(1) == 1);
+    assert!(fp61_inv_ct(P61) == 0);
+    assert!(fp61_mul_ct(2, fp61_inv_ct(2)) == 1);
+    assert!(fp61_mul_ct(P61 - 1, fp61_inv_ct(P61 - 1)) == 1);
+    assert!(fp61_mul_ct(0x1234_5678_9ABC_DEF0, fp61_inv_ct(0x1234_5678_9ABC_DEF0)) == 1);
+};
 
 fn hash_to_fp61(domain: u32, data: &[u8]) -> u64 {
     let digest = blake3_hash_domain_bytes(domain, data);

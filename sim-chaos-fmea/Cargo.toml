@@ -226,3 +226,35 @@ path = "scenarios/fmea_p10_sab_cl17_cl24_torn_write_guard.rs"
 [[test]]
 name = "fmea_p10_cascade_forensic_replay"
 path = "scenarios/fmea_p10_cascade_forensic_replay.rs"
+
+[[test]]
+name = "fmea_47_zk_sumcheck_round_tamper_rejected"
+path = "scenarios/fmea_47_zk_sumcheck_round_tamper_rejected.rs"
+
+[[test]]
+name = "fmea_48_latticefold_norm_slack_overflow_rejected"
+path = "scenarios/fmea_48_latticefold_norm_slack_overflow_rejected.rs"
+
+[[test]]
+name = "fmea_49_pq_ratchet_state_compromise_pcs_recovery"
+path = "scenarios/fmea_49_pq_ratchet_state_compromise_pcs_recovery.rs"
+
+[[test]]
+name = "fmea_50_pq_ratchet_malformed_ct_implicit_reject"
+path = "scenarios/fmea_50_pq_ratchet_malformed_ct_implicit_reject.rs"
+
+[[test]]
+name = "fmea_51_rln_equivocation_extract_and_dag_quarantine"
+path = "scenarios/fmea_51_rln_equivocation_extract_and_dag_quarantine.rs"
+
+[[test]]
+name = "fmea_52_gilbert_elliott_burst_loss_fec_recovery"
+path = "scenarios/fmea_52_gilbert_elliott_burst_loss_fec_recovery.rs"
+
+[[test]]
+name = "fmea_53_roofline_governor_300us_microbatch_enforced"
+path = "scenarios/fmea_53_roofline_governor_300us_microbatch_enforced.rs"
+
+[[test]]
+name = "fmea_54_disagg_queue_drain_under_peer_quarantine"
+path = "scenarios/fmea_54_disagg_queue_drain_under_peer_quarantine.rs"

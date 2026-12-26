@@ -1,0 +1,155 @@
+free c: channel.
+
+type skey.
+type pkey.
+type kem_sk.
+type kem_pk.
+type kem_ct.
+type kem_ss.
+type chain_key.
+type aead_key.
+type transcript.
+type nonce.
+type epoch.
+type mac_tag.
+type domain.
+
+const PM_PQRATCHET_TR_v1_2: domain.
+const PM_PQRATCHET_KDF_v1_2: domain.
+const PM_PQRATCHET_TAG_v1_2: domain.
+const tag_ok: bitstring.
+
+free ep0: epoch.
+free ep1: epoch.
+free tr0: transcript.
+
+free payload_ep0: bitstring [private].
+free payload_ep1: bitstring [private].
+
+fun pk(skey): pkey.
+fun sign(bitstring, skey): bitstring.
+reduc forall m: bitstring, k: skey; checksign(sign(m, k), pk(k)) = m.
+
+fun kem_pk_of(kem_sk): kem_pk.
+fun kem_encap(kem_pk, bitstring): kem_ct.
+fun kem_ss_gen(kem_pk, bitstring): kem_ss.
+reduc forall sk: kem_sk, r: bitstring;
+  kem_decap(sk, kem_encap(kem_pk_of(sk), r)) = kem_ss_gen(kem_pk_of(sk), r).
+
+fun ratchet_tr(domain, transcript, epoch, nonce, kem_ct): transcript.
+fun ratchet_kdf_chain(domain, chain_key, kem_ss, transcript): chain_key.
+fun ratchet_kdf_aead(domain, chain_key, kem_ss, transcript): aead_key.
+fun ratchet_tag(domain, aead_key, transcript): mac_tag.
+reduc forall d: domain, k: aead_key, tr: transcript;
+  verify_tag(d, k, tr, ratchet_tag(d, k, tr)) = tag_ok.
+
+fun aead_enc(bitstring, aead_key, nonce): bitstring.
+reduc forall m: bitstring, k: aead_key, n: nonce;
+  aead_dec(aead_enc(m, k, n), k, n) = m.
+
+event SendAdvance(pkey, pkey, epoch, transcript, aead_key).
+event RecvAccept(pkey, pkey, epoch, transcript, aead_key).
+event KciSend(pkey, pkey, epoch, transcript, aead_key).
+event KciAccept(pkey, pkey, epoch, transcript, aead_key).
+
+query attacker(payload_ep0).
+query attacker(payload_ep1).
+query pkA: pkey, pkB: pkey, ep: epoch, tr: transcript, k: aead_key;
+  inj-event(RecvAccept(pkA, pkB, ep, tr, k)) ==> inj-event(SendAdvance(pkA, pkB, ep, tr, k)).
+query pkA: pkey, pkB: pkey, ep: epoch, tr: transcript, k: aead_key;
+  inj-event(KciAccept(pkA, pkB, ep, tr, k)) ==> inj-event(KciSend(pkA, pkB, ep, tr, k)).
+
+let InitiatorRound(skA: skey, pkB: pkey, ck_in: chain_key, tr_in: transcript, ep: epoch) =
+  new ksk: kem_sk;
+  let kpk = kem_pk_of(ksk) in
+  let msg1 = (ep, kpk, tr_in) in
+  out(c, (msg1, sign(msg1, skA)));
+  in(c, (ep_r: epoch, n_r: nonce, ct_r: kem_ct, tag_r: mac_tag, sigB_r: bitstring, enc_r: bitstring));
+  if ep_r = ep then
+  let tr_next = ratchet_tr(PM_PQRATCHET_TR_v1_2, tr_in, ep, n_r, ct_r) in
+  let (=ep, =n_r, =ct_r, =tag_r, =kpk, =tr_next) = checksign(sigB_r, pkB) in
+  let ss = kem_decap(ksk, ct_r) in
+  let ck_next = ratchet_kdf_chain(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
+  let ek = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
+  if verify_tag(PM_PQRATCHET_TAG_v1_2, ek, tr_next, tag_r) = tag_ok then
+  let _ = aead_dec(enc_r, ek, n_r) in
+  event RecvAccept(pk(skA), pkB, ep, tr_next, ek).
+
+let ResponderRound(skB: skey, pkA: pkey, ck_in: chain_key, tr_in: transcript, ep: epoch, msg: bitstring) =
+  in(c, (msg1: bitstring, sigA: bitstring));
+  let (=ep, kpk: kem_pk, =tr_in) = checksign(sigA, pkA) in
+  new n: nonce;
+  new r: bitstring;
+  let ct = kem_encap(kpk, r) in
+  let ss = kem_ss_gen(kpk, r) in
+  let tr_next = ratchet_tr(PM_PQRATCHET_TR_v1_2, tr_in, ep, n, ct) in
+  let ck_next = ratchet_kdf_chain(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
+  let ek = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_in, ss, tr_next) in
+  let tag = ratchet_tag(PM_PQRATCHET_TAG_v1_2, ek, tr_next) in
+  let sigB = sign((ep, n, ct, tag, kpk, tr_next), skB) in
+  event SendAdvance(pkA, pk(skB), ep, tr_next, ek);
+  out(c, (ep, n, ct, tag, sigB, aead_enc(msg, ek, n))).
+
+let InitiatorKci(skA_kci: skey, pkB_kci: pkey, ck_kci: chain_key, tr_kci: transcript) =
+  new ksk_k: kem_sk;
+  let kpk_k = kem_pk_of(ksk_k) in
+  let msg1_k = (ep1, kpk_k, tr_kci) in
+  out(c, (msg1_k, sign(msg1_k, skA_kci)));
+  in(c, (ep_kr: epoch, n_k: nonce, ct_k: kem_ct, tag_k: mac_tag, sigB_k: bitstring));
+  if ep_kr = ep1 then
+  let tr_next_k = ratchet_tr(PM_PQRATCHET_TR_v1_2, tr_kci, ep1, n_k, ct_k) in
+  let (=ep1, =n_k, =ct_k, =tag_k, =kpk_k, =tr_next_k) = checksign(sigB_k, pkB_kci) in
+  let ss_k = kem_decap(ksk_k, ct_k) in
+  let ek_k = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_kci, ss_k, tr_next_k) in
+  if verify_tag(PM_PQRATCHET_TAG_v1_2, ek_k, tr_next_k, tag_k) = tag_ok then
+  event KciAccept(pk(skA_kci), pkB_kci, ep1, tr_next_k, ek_k).
+
+let ResponderKci(skB_kci: skey, pkA_kci: pkey, ck_kci: chain_key, tr_kci: transcript) =
+  in(c, (msg1_k: bitstring, sigA_k: bitstring));
+  let (=ep1, kpk_k: kem_pk, =tr_kci) = checksign(sigA_k, pkA_kci) in
+  new n_k: nonce;
+  new r_k: bitstring;
+  let ct_k = kem_encap(kpk_k, r_k) in
+  let ss_k = kem_ss_gen(kpk_k, r_k) in
+  let tr_next_k = ratchet_tr(PM_PQRATCHET_TR_v1_2, tr_kci, ep1, n_k, ct_k) in
+  let ek_k = ratchet_kdf_aead(PM_PQRATCHET_KDF_v1_2, ck_kci, ss_k, tr_next_k) in
+  let tag_k = ratchet_tag(PM_PQRATCHET_TAG_v1_2, ek_k, tr_next_k) in
+  let sigB_k = sign((ep1, n_k, ct_k, tag_k, kpk_k, tr_next_k), skB_kci) in
+  event KciSend(pkA_kci, pk(skB_kci), ep1, tr_next_k, ek_k);
+  out(c, (ep1, n_k, ct_k, tag_k, sigB_k)).
+
+process
+  new skA: skey;
+  new skB: skey;
+  new ck0: chain_key;
+  new skA_kci: skey;
+  new skB_kci: skey;
+  new ck_kci: chain_key;
+  let pkA = pk(skA) in
+  let pkB = pk(skB) in
+  let pkA_kci = pk(skA_kci) in
+  let pkB_kci = pk(skB_kci) in
+  out(c, (pkA, pkB, pkA_kci, pkB_kci, skA_kci, ck_kci));
+  (
+    (!InitiatorRound(skA, pkB, ck0, tr0, ep0))
+    | (!ResponderRound(skB, pkA, ck0, tr0, ep0, payload_ep0))
+    | (
+        new ksk0: kem_sk;
+        new n0: nonce;
+        new r0: bitstring;
+        let kpk0 = kem_pk_of(ksk0) in
+        let ct0 = kem_encap(kpk0, r0) in
+        let ss0 = kem_ss_gen(kpk0, r0) in
+        let tr1 = ratchet_tr(PM_PQRATCHET_TR_v1_2, tr0, ep0, n0, ct0) in
+        let ck1 = ratchet_kdf_chain(PM_PQRATCHET_KDF_v1_2, ck0, ss0, tr1) in
+        phase 1;
+        out(c, (ck0, ck1, tr1));
+        (
+          (!InitiatorRound(skA, pkB, ck1, tr1, ep1))
+          | (!ResponderRound(skB, pkA, ck1, tr1, ep1, payload_ep1))
+        )
+      )
+    | (!InitiatorKci(skA_kci, pkB_kci, ck_kci, tr0))
+    | (!ResponderKci(skB_kci, pkA_kci, ck_kci, tr0))
+    | (phase 2; out(c, (skA, skB)))
+  )

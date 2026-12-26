@@ -13,4 +13,5 @@ ReplicatedSecretSharingMpc.v
 Ristretto255Ecvrf.v
 FrostRistretto255.v
 ZeroSpecGapRefinement.v
+DpfDcfAndDualLpnAlgebra.v
 ExtractionToLlvmIr.v

@@ -119,8 +119,8 @@ export function evaluateBrowserMatrixRow(
     if (run.headlessUiBytes !== spec.expectedHeadlessUiBytes) {
         failures.push("headless_ui_not_zero_bytes");
     }
-    if (run.wasmExportCount !== 67) {
-        failures.push("wasm_export_count_not_67");
+    if (run.wasmExportCount !== 73) {
+        failures.push("wasm_export_count_not_73");
     }
     if (run.forensicJsonFnv64Len !== 16 || run.forensicContainsPii) {
         failures.push("forensic_export_integrity_failed");

@@ -50,6 +50,10 @@ set(LLVM_TARGET_DEFINITIONS include/PmGir/Transforms/FuseMegakernelPass.td)
 mlir_tablegen(include/PmGir/Transforms/FuseMegakernelPass.h.inc -gen-pass-decls -name FuseMegakernel)
 add_public_tablegen_target(PmGirFuseMegakernelPassIncGen)
 
+set(LLVM_TARGET_DEFINITIONS include/PmGir/Transforms/AffineDependenceValidator.td)
+mlir_tablegen(include/PmGir/Transforms/AffineDependenceValidator.h.inc -gen-pass-decls -name AffineDependenceValidator)
+add_public_tablegen_target(PmGirAffineDependenceValidatorPassIncGen)
+
 add_mlir_dialect_library(PmGirIR
   lib/IR/PmGirDialect.cpp
   lib/IR/DeadlockStaticValidator.cpp
@@ -80,11 +84,13 @@ add_mlir_library(PmGirTransforms
   lib/Transforms/WavefrontBvhCompactionPass.cpp
   lib/Transforms/VirtualPadTo64AlignmentPass.cpp
   lib/Transforms/RegisterPressureOccupancyPass.cpp
+  lib/Transforms/AffineDependenceValidatorPass.cpp
   include/PmGir/Transforms/EGraphPolyhedralSynthesis.cpp
 
   DEPENDS
   PmGirPassesIncGen
   PmGirFuseMegakernelPassIncGen
+  PmGirAffineDependenceValidatorPassIncGen
 
   LINK_LIBS PUBLIC
   PmGirIR

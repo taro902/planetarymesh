@@ -18,18 +18,18 @@ SKIP_DIRS = {
 }
 
 EXPECTED_INVENTORY = {
-    "wgsl": 46,
-    "coq": 15,
-    "lean4": 31,
-    "proverif": 15,
-    "tla": 15,
-    "quint": 12,
-    "verus": 21,
+    "wgsl": 47,
+    "coq": 16,
+    "lean4": 33,
+    "proverif": 16,
+    "tla": 16,
+    "quint": 13,
+    "verus": 23,
     "kani": 23,
-    "provers_total": 132,
+    "provers_total": 140,
     "easycrypt": 1,
-    "wasm_exports": 67,
-    "fmea": 46,
+    "wasm_exports": 73,
+    "fmea": 54,
     "docs": 19,
 }
 

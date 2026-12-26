@@ -163,9 +163,9 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
     expect(result.wasmProbe?.sharedMemory).toBe(true);
     expect(result.wasmProbe?.abiVersion).toBe(1);
     expect(result.wasmProbe?.sabTotalBytes).toBe(5115904);
-    expect(result.wasmProbe?.exportFunctionCount).toBe(67);
+    expect(result.wasmProbe?.exportFunctionCount).toBe(73);
     await expect(wasmStrip).toContainText("Shared (SAB)");
-    await expect(wasmStrip).toContainText("67 fn");
+    await expect(wasmStrip).toContainText("73 fn");
     await page.locator("[data-pm-verify-btn='1']").click();
     await page.waitForTimeout(200);
     await expect(wasmStrip).toContainText("<= 1664");
@@ -238,7 +238,7 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
   await expect(conLog).toContainText("1152");
   await expect(conLog).toContainText("specs/coq");
   if (checkWasm) {
-    await expect(conLog).toContainText("exports=67");
+    await expect(conLog).toContainText("exports=73");
     await expect(conLog).toContainText("KV=OK");
   }
   await cmdInput.fill("clear");
@@ -293,6 +293,111 @@ test("chromium Dawn SAB 5115904B 100vh layout, 4-tab studio dock, live Rust WASM
   await page.keyboard.press("t");
   await expect(page.locator("[data-pm-cockpit='v2']")).toHaveAttribute("data-theme", "studio-dark");
   expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe("rgb(12, 13, 16)");
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+  expect(badHttp).toEqual([]);
+});
+
+test("COOP/COEP/CORP isolation headers, zero external requests, and Verify Suite 6 live WASM exports", async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const badHttp: string[] = [];
+  const externalOrigins: string[] = [];
+  let rootCoop = "";
+  let rootCoep = "";
+  let rootCorp = "";
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") consoleErrors.push(msg.text());
+  });
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("response", (resp) => {
+    const url = resp.url();
+    const localPrefix = "http:" + "/" + "/127.0.0.1";
+    if (!url.startsWith(localPrefix) && !url.startsWith("data:") && !url.startsWith("blob:")) {
+      externalOrigins.push(url);
+    }
+    if (resp.status() >= 400) badHttp.push(String(resp.status()) + " " + url);
+    if (url.endsWith(":4173/") || url.endsWith(":4173/index.html")) {
+      const h = resp.headers();
+      rootCoop = h["cross-origin-opener-policy"] ?? "";
+      rootCoep = h["cross-origin-embedder-policy"] ?? "";
+      rootCorp = h["cross-origin-resource-policy"] ?? "";
+    }
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/", { waitUntil: "networkidle" });
+  await page.waitForSelector("[data-pm-cockpit='v2']");
+  await page.waitForTimeout(300);
+
+  expect(rootCoop).toBe("same-origin");
+  expect(rootCoep).toBe("require-corp");
+  expect(rootCorp).toBe("same-origin");
+  expect(externalOrigins).toEqual([]);
+
+  const isolated = await page.evaluate(() => globalThis.crossOriginIsolated === true);
+  expect(isolated).toBe(true);
+  await expect(page.locator(".pm-pills")).toContainText("WASM 73 fn");
+
+  await page.locator("[data-pm-tab='wasm']").click();
+  const suite = page.locator("[data-pm-verify-suite='v120']");
+  const wasmStrip = page.locator("[data-pm-wasm-strip='live']");
+  await expect(suite).toBeVisible();
+
+  await page.getByRole("button", { name: "ZK-Sumcheck" }).click();
+  await page.getByRole("button", { name: "LatticeFold16" }).click();
+  await page.getByRole("button", { name: "PQ-Ratchet" }).click();
+  await page.getByRole("button", { name: "RLN Receipt" }).click();
+  await page.getByRole("button", { name: "GE-FEC Burst" }).click();
+  await page.getByRole("button", { name: "Roofline 300us" }).click();
+  await page.waitForTimeout(200);
+
+  await expect(wasmStrip).toContainText(">116");
+  await expect(wasmStrip).toContainText("<=2048");
+  await expect(wasmStrip).toContainText("OK rc=1");
+  await expect(wasmStrip).toContainText("128B 504D534C");
+  await expect(wasmStrip).toContainText("clean R=4");
+  await expect(wasmStrip).toContainText("<=300");
+
+  const toggle = page.locator("[data-pm-pq-tamper]");
+  await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "0");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("data-pm-pq-tamper", "1");
+  await page.waitForTimeout(150);
+  await expect(wasmStrip).toContainText("TAMPER rc=2");
+
+  const direct = await page.evaluate(async () => {
+    const g = globalThis as unknown as {
+      __PM_WASM_OP__?: (op: string, arg?: number) => {
+        ok: boolean;
+        witness: string;
+        rc: number;
+      };
+    };
+    const fn = g.__PM_WASM_OP__;
+    if (typeof fn !== "function") return null;
+    return {
+      zksc: fn("zksc", 42),
+      lf16: fn("lf16", 7),
+      pqrClean: fn("pqr", 0),
+      pqrTamper: fn("pqr", 1),
+      rlnx: fn("rlnx", 42),
+      gefc: fn("gefc", 300),
+      roof: fn("roof", 16384),
+    };
+  });
+
+  expect(direct).not.toBeNull();
+  expect(direct?.zksc.ok).toBe(true);
+  expect(direct?.lf16.ok).toBe(true);
+  expect(direct?.pqrClean.ok).toBe(true);
+  expect(direct?.pqrTamper.ok).toBe(true);
+  expect(direct?.pqrClean.witness).not.toBe(direct?.pqrTamper.witness);
+  expect(direct?.rlnx.ok).toBe(true);
+  expect(direct?.gefc.ok).toBe(true);
+  expect(direct?.roof.ok).toBe(true);
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);

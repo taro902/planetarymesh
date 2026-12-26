@@ -49,12 +49,22 @@ static inline uint16_t ct_compress_10(int16_t a) {
     return (uint16_t)(((num * MLKEM_CT_MULT) >> 36) & 0x3FFULL);
 }
 
+static inline uint8_t ct_barrier_u8(uint8_t v) {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" : "+r"(v));
+    return v;
+#else
+    volatile uint8_t x = v;
+    return x;
+#endif
+}
+
 static inline uint8_t ct_gf256_mul(uint8_t a, uint8_t b) {
     uint8_t acc = 0;
     for (int i = 0; i < 8; i++) {
-        uint8_t mask = (uint8_t)(0u - (uint8_t)(b & 1u));
+        uint8_t mask = ct_barrier_u8((uint8_t)(0u - (uint8_t)(b & 1u)));
         acc ^= (uint8_t)(a & mask);
-        uint8_t hi = (uint8_t)(0u - (uint8_t)(a >> 7));
+        uint8_t hi = ct_barrier_u8((uint8_t)(0u - (uint8_t)(a >> 7)));
         a = (uint8_t)((uint8_t)(a << 1) ^ (uint8_t)(0x1Du & hi));
         b >>= 1;
     }

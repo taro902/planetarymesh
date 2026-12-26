@@ -27,6 +27,12 @@ pub const IPV6_MIN_MTU_BYTES: usize = 1_280;
 pub const WIRE_KIND_EXTENSION: u8 = 14;
 pub const WIRE_SUBKIND_MLA_Q2_TORUS: u8 = 0x07;
 
+pub const Q824_SHIFT: u32 = 24;
+pub const Q824_ONE: u128 = 1u128 << Q824_SHIFT;
+pub const S72_LIMB_MASK: u32 = 0x00FF_FFFF;
+pub const S72_SIGNED_DIV_LIMIT: u128 = 1u128 << 63;
+pub const S72_MAX_PRE_DIV_SHIFT: u32 = 9;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MlaLatentError {
     InvalidDimension,
@@ -40,6 +46,8 @@ pub enum MlaLatentError {
     InvalidRingTopology,
     InvalidWireHeader,
     Overflow,
+    QuantizationErrorExceeded,
+    InvalidLimb24,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,5 +201,283 @@ mod tests {
             Err(MlaLatentError::TelemetryChecksumMismatch)
         );
         Ok(())
+    }
+
+    #[test]
+    fn quant_envelope_q2_exact_half_step_and_reject_above() -> Result<(), MlaLatentError> {
+        assert_eq!(QuantizationErrorEnvelope::check_q2_scalar(10, 14, 8)?, 4);
+        assert_eq!(QuantizationErrorEnvelope::check_q2_scalar(-10, -14, 8)?, 4);
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_scalar(10, 15, 8),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        assert_eq!(QuantizationErrorEnvelope::check_q2_scalar(10, 11, 3)?, 1);
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_scalar(10, 12, 3),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_scalar(0, 0, 0),
+            Err(MlaLatentError::InvalidStepScale)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_scalar(i64::MIN, i64::MAX, u64::MAX),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quant_envelope_mla_q2_token_within_bound() -> Result<(), MlaLatentError> {
+        let mla_step: i32 = 16;
+        let step_s = QuantizationErrorEnvelope::q2_step_s_from_mla_step(mla_step)?;
+        assert_eq!(step_s, 32);
+        let samples = [-64, -33, -32, -1, 0, 1, 31, 32, 64];
+        for x in samples {
+            let code = mla_q2_compressor::quantize_q2_scalar(x, mla_step)?;
+            let deq = mla_q2_compressor::dequantize_q2_level(code) * mla_step;
+            let err = QuantizationErrorEnvelope::check_q2_scalar(i64::from(x), i64::from(deq), step_s)?;
+            assert!(err <= step_s / 2);
+        }
+        let code_hi = mla_q2_compressor::quantize_q2_scalar(65, mla_step)?;
+        let deq_hi = mla_q2_compressor::dequantize_q2_level(code_hi) * mla_step;
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_scalar(65, i64::from(deq_hi), step_s),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::q2_step_s_from_mla_step(0),
+            Err(MlaLatentError::InvalidStepScale)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quant_envelope_kdim_q824_bound_exact_and_overflow_safe() -> Result<(), MlaLatentError> {
+        let one_q24 = Q824_ONE as u64;
+        let env = QuantizationErrorEnvelope::new(32, 576, one_q24, one_q24)?;
+        let expected = 576u128 * ((1u128 << 23) + 1);
+        assert_eq!(env.worst_case_kdim_q24, expected);
+        env.verify_kdim_q824_error(expected)?;
+        assert_eq!(
+            env.verify_kdim_q824_error(expected + 1),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::compute_kdim_q824_bound(576, one_q24, 0)?,
+            576
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::compute_kdim_q824_bound(1, 1, 1)?,
+            2
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::compute_kdim_q824_bound(0, one_q24, one_q24),
+            Err(MlaLatentError::InvalidDimension)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::compute_kdim_q824_bound(1, 0, one_q24),
+            Err(MlaLatentError::InvalidStepScale)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::compute_kdim_q824_bound(u64::MAX, u64::MAX, u64::MAX),
+            Err(MlaLatentError::Overflow)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quant_envelope_s72_shr1_pre_div_bounds_and_exact_shifts() -> Result<(), MlaLatentError> {
+        let below = [S72_LIMB_MASK, S72_LIMB_MASK, 0x0000_7FFF];
+        let (bn, bd, bshift) = QuantizationErrorEnvelope::s72_normalize_pre_div(below, [1, 0, 0])?;
+        assert_eq!(bshift, 0);
+        assert_eq!(bn, (1u128 << 63) - 1);
+        assert_eq!(bd, 1);
+
+        let at_limit = [0, 0, 0x0000_8000];
+        let (an, ad, ashift) = QuantizationErrorEnvelope::s72_normalize_pre_div(at_limit, [2, 0, 0])?;
+        assert_eq!(ashift, 1);
+        assert_eq!(an, 1u128 << 62);
+        assert_eq!(ad, 1);
+
+        let max_s72 = [S72_LIMB_MASK, S72_LIMB_MASK, S72_LIMB_MASK];
+        let (mn, md, mshift) = QuantizationErrorEnvelope::s72_normalize_pre_div(max_s72, max_s72)?;
+        assert_eq!(mshift, S72_MAX_PRE_DIV_SHIFT);
+        assert_eq!(mn, QuantizationErrorEnvelope::s72_to_u128(max_s72) >> 9);
+        assert_eq!(md, mn);
+        assert!(mn < S72_SIGNED_DIV_LIMIT);
+
+        let (zn, zd, zshift) = QuantizationErrorEnvelope::s72_normalize_pre_div([12, 0, 0], max_s72)?;
+        assert_eq!(zshift, 9);
+        assert_eq!(zn, 0);
+        assert!(zd < S72_SIGNED_DIV_LIMIT);
+
+        let (dn, dd, dshift) = QuantizationErrorEnvelope::s72_normalize_pre_div(max_s72, [0, 0, 0])?;
+        assert_eq!(dshift, 9);
+        assert!(dn < S72_SIGNED_DIV_LIMIT);
+        assert_eq!(dd, 0);
+
+        assert_eq!(
+            QuantizationErrorEnvelope::s72_normalize_pre_div([S72_LIMB_MASK + 1, 0, 0], [1, 0, 0]),
+            Err(MlaLatentError::InvalidLimb24)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quant_envelope_q2_slice_checks_length_and_elements() -> Result<(), MlaLatentError> {
+        let orig = [-4, 0, 7, 12];
+        let deq = [-2, 1, 5, 16];
+        assert_eq!(QuantizationErrorEnvelope::check_q2_slice(&orig, &deq, 8)?, 4);
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_slice(&[], &[], 8),
+            Err(MlaLatentError::InvalidDimension)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_slice(&orig, &[0, 0], 8),
+            Err(MlaLatentError::InvalidDimension)
+        );
+        assert_eq!(
+            QuantizationErrorEnvelope::check_q2_slice(&orig, &[-2, 1, 5, 17], 8),
+            Err(MlaLatentError::QuantizationErrorExceeded)
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuantizationErrorEnvelope {
+    pub step_s: u64,
+    pub dim_k: u64,
+    pub s_x_q24: u64,
+    pub w_max_q24: u64,
+    pub max_q2_abs_err: u64,
+    pub worst_case_kdim_q24: u128,
+}
+
+const _: () = {
+    assert!(Q824_SHIFT == 24);
+    assert!(Q824_ONE == 16_777_216);
+    assert!(S72_LIMB_MASK == 0x00FF_FFFF);
+    assert!(S72_MAX_PRE_DIV_SHIFT == 9);
+};
+
+impl QuantizationErrorEnvelope {
+    pub fn new(
+        step_s: u64,
+        dim_k: u64,
+        s_x_q24: u64,
+        w_max_q24: u64,
+    ) -> Result<Self, MlaLatentError> {
+        if step_s == 0 {
+            return Err(MlaLatentError::InvalidStepScale);
+        }
+        let worst_case_kdim_q24 = Self::compute_kdim_q824_bound(dim_k, s_x_q24, w_max_q24)?;
+        Ok(Self {
+            step_s,
+            dim_k,
+            s_x_q24,
+            w_max_q24,
+            max_q2_abs_err: step_s / 2,
+            worst_case_kdim_q24,
+        })
+    }
+
+    pub fn q2_step_s_from_mla_step(mla_step: i32) -> Result<u64, MlaLatentError> {
+        if mla_step <= 0 {
+            return Err(MlaLatentError::InvalidStepScale);
+        }
+        (mla_step as u64)
+            .checked_mul(2)
+            .ok_or(MlaLatentError::Overflow)
+    }
+
+    pub fn check_q2_scalar(x: i64, deq: i64, step_s: u64) -> Result<u64, MlaLatentError> {
+        if step_s == 0 {
+            return Err(MlaLatentError::InvalidStepScale);
+        }
+        let abs_diff = u128::from(x.abs_diff(deq));
+        let twice_diff = abs_diff.checked_mul(2).ok_or(MlaLatentError::Overflow)?;
+        if twice_diff > u128::from(step_s) {
+            return Err(MlaLatentError::QuantizationErrorExceeded);
+        }
+        Ok(abs_diff as u64)
+    }
+
+    pub fn check_q2_slice(orig: &[i64], deq: &[i64], step_s: u64) -> Result<u64, MlaLatentError> {
+        if orig.is_empty() || orig.len() != deq.len() {
+            return Err(MlaLatentError::InvalidDimension);
+        }
+        let mut max_err: u64 = 0;
+        for (&x, &q) in orig.iter().zip(deq.iter()) {
+            let err = Self::check_q2_scalar(x, q, step_s)?;
+            if err > max_err {
+                max_err = err;
+            }
+        }
+        Ok(max_err)
+    }
+
+    pub fn compute_kdim_q824_bound(
+        dim_k: u64,
+        s_x_q24: u64,
+        w_max_q24: u64,
+    ) -> Result<u128, MlaLatentError> {
+        if dim_k == 0 {
+            return Err(MlaLatentError::InvalidDimension);
+        }
+        if s_x_q24 == 0 {
+            return Err(MlaLatentError::InvalidStepScale);
+        }
+        let prod = u128::from(s_x_q24)
+            .checked_mul(u128::from(w_max_q24))
+            .ok_or(MlaLatentError::Overflow)?;
+        let half_term = prod.div_ceil(1u128 << (Q824_SHIFT + 1));
+        let per_dim = half_term.checked_add(1).ok_or(MlaLatentError::Overflow)?;
+        u128::from(dim_k)
+            .checked_mul(per_dim)
+            .ok_or(MlaLatentError::Overflow)
+    }
+
+    pub fn verify_kdim_q824_error(&self, observed_err_q24: u128) -> Result<(), MlaLatentError> {
+        if observed_err_q24 > self.worst_case_kdim_q24 {
+            return Err(MlaLatentError::QuantizationErrorExceeded);
+        }
+        Ok(())
+    }
+
+    pub const fn s72_shr1(v: [u32; 3]) -> [u32; 3] {
+        [
+            (v[0] >> 1) | ((v[1] & 1) << 23),
+            (v[1] >> 1) | ((v[2] & 1) << 23),
+            v[2] >> 1,
+        ]
+    }
+
+    pub const fn s72_to_u128(v: [u32; 3]) -> u128 {
+        (v[0] as u128) | ((v[1] as u128) << 24) | ((v[2] as u128) << 48)
+    }
+
+    pub fn s72_normalize_pre_div(
+        num: [u32; 3],
+        den: [u32; 3],
+    ) -> Result<(u128, u128, u32), MlaLatentError> {
+        if (num[0] | num[1] | num[2] | den[0] | den[1] | den[2]) > S72_LIMB_MASK {
+            return Err(MlaLatentError::InvalidLimb24);
+        }
+        let mut n = num;
+        let mut d = den;
+        let mut shift: u32 = 0;
+        while ((n[2] >> 15) != 0 || (d[2] >> 15) != 0) && shift < S72_MAX_PRE_DIV_SHIFT {
+            n = Self::s72_shr1(n);
+            d = Self::s72_shr1(d);
+            shift += 1;
+        }
+        let shifted_num = Self::s72_to_u128(n);
+        let shifted_den = Self::s72_to_u128(d);
+        if shifted_num >= S72_SIGNED_DIV_LIMIT || shifted_den >= S72_SIGNED_DIV_LIMIT {
+            return Err(MlaLatentError::Overflow);
+        }
+        Ok((shifted_num, shifted_den, shift))
     }
 }

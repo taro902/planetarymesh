@@ -338,18 +338,18 @@ def main() -> int:
 
     inv = count_inventory(repo_root)
     expected = {
-        "coq": 15,
-        "lean4": 31,
-        "proverif": 15,
-        "tla": 15,
-        "quint": 12,
-        "verus": 21,
+        "coq": 16,
+        "lean4": 33,
+        "proverif": 16,
+        "tla": 16,
+        "quint": 13,
+        "verus": 23,
         "kani": 23,
-        "provers_total": 132,
+        "provers_total": 140,
         "easycrypt": 1,
-        "wgsl": 46,
-        "fmea": 46,
-        "wasm_exports": 67,
+        "wgsl": 47,
+        "fmea": 54,
+        "wasm_exports": 73,
         "docs": 19,
     }
     for k, exp_v in expected.items():
@@ -362,8 +362,8 @@ def main() -> int:
         return 1
 
     print(
-        f"HYGIENE_PASS provers={inv['provers_total']}/132 easycrypt={inv['easycrypt']}/1 "
-        f"wgsl={inv['wgsl']}/46 fmea={inv['fmea']}/46 wasm_exports={inv['wasm_exports']}/67 "
+        f"HYGIENE_PASS provers={inv['provers_total']}/140 easycrypt={inv['easycrypt']}/1 "
+        f"wgsl={inv['wgsl']}/47 fmea={inv['fmea']}/54 wasm_exports={inv['wasm_exports']}/73 "
         f"docs={inv['docs']}/19"
     )
     return 0

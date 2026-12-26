@@ -80,4 +80,14 @@ pub fn build(b: *std.Build) void {
     });
     const run_slhdsa_tests = b.addRunArtifact(slhdsa_tests);
     test_step.dependOn(&run_slhdsa_tests.step);
+
+    const pq_ratchet_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/kem/pq_epoch_ratchet.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_pq_ratchet_tests = b.addRunArtifact(pq_ratchet_tests);
+    test_step.dependOn(&run_pq_ratchet_tests.step);
 }

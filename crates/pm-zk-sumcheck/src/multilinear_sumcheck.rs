@@ -351,10 +351,6 @@ pub fn prove_gkr_hadamard_layer(
     }
     let (claimed_out, proof) = prove_product_sumcheck(&weighted_left, right_inputs, transcript)?;
     let mut r_b = Vec::with_capacity(r_out.len());
-    let mut tmp = FiatShamirTranscript::new(b"gkr-dummy-avoid");
-    let _ = &mut tmp;
-    let mut verify_copy = r_out.to_vec();
-    verify_copy.clear();
     r_b.extend_from_slice(r_out);
     let r_c = r_out.to_vec();
     let val_b = eval_mle(left_inputs, &r_b)?;

@@ -3,6 +3,11 @@ use crate::egraph_cost_extractor::HardwareProfileCost;
 use crate::micro_ir_bytecode::PrecisionMode;
 use crate::polyhedral_ilp_scheduler::{synthesize_polyhedral_schedule, xor_swizzle_v4};
 use crate::uniformity_bounds_verifier::{Uniformity, VerifyError, WgslStmt, verify_kernel_ir};
+use crate::{
+    Q16_SHIFT, ROOFLINE_MAX_DISPATCH_US, ROOFLINE_MAX_SMEM_BYTES, ROOFLINE_MIN_SMEM_BYTES,
+    ROOFLINE_SMEM_ALIGN_BYTES, RooflineHwModel, RooflineProblem, RooflineTileSelector,
+    split_dispatch_micro_batches,
+};
 
 #[kani::proof]
 fn proof_xor_swizzle_in_bounds_and_involution_all_tk() {
@@ -49,4 +54,60 @@ fn proof_mobile_tbdr_schedule_never_exceeds_shared_or_regs() {
     } else {
         assert!(core::hint::black_box(false));
     }
+}
+
+#[kani::proof]
+fn proof_roofline_tile_smem_and_4wide_bounds() {
+    let raw_m: u32 = kani::any();
+    let raw_n: u32 = kani::any();
+    let raw_k: u32 = kani::any();
+    let raw_smem: u32 = kani::any();
+    let raw_invoc: u32 = kani::any();
+    let raw_elem: u32 = kani::any();
+    let m = (raw_m & 0x0FFF) | 1;
+    let n = (raw_n & 0x0FFF) | 1;
+    let k = (raw_k & 0x0FFF) | 1;
+    let hw_smem_bytes = ROOFLINE_MIN_SMEM_BYTES + (raw_smem & 0x7FFF);
+    let hw_max_invoc = 64 + (raw_invoc & 0x07FF);
+    let elem_bytes = match raw_elem & 3 {
+        0 => 1,
+        1 => 2,
+        2 => 4,
+        _ => 8,
+    };
+    let hw = RooflineHwModel {
+        peak_gflops_q16: 1_000u64 << Q16_SHIFT,
+        mem_bw_gbps_q16: 50u64 << Q16_SHIFT,
+    };
+    let problem = RooflineProblem {
+        m,
+        n,
+        k,
+        elem_bytes,
+        hw_smem_bytes,
+        hw_max_invoc,
+    };
+    if let Ok(selector) = RooflineTileSelector::new(hw) {
+        if let Ok(sel) = selector.select(&problem) {
+            assert!(sel.smem_bytes >= ROOFLINE_MIN_SMEM_BYTES);
+            assert!(sel.smem_bytes <= ROOFLINE_MAX_SMEM_BYTES);
+            assert!(sel.smem_bytes <= hw_smem_bytes);
+            assert!(sel.smem_bytes.is_multiple_of(ROOFLINE_SMEM_ALIGN_BYTES));
+            assert!(sel.candidate.bm.is_multiple_of(4));
+            assert!(sel.candidate.bn.is_multiple_of(4));
+            assert!(sel.candidate.bk.is_multiple_of(4));
+            assert!(sel.candidate.bm * sel.candidate.bn <= hw_max_invoc * 4);
+        }
+    }
+}
+
+#[kani::proof]
+fn proof_roofline_microbatch_300us_governor() {
+    let raw_est: u64 = kani::any();
+    let est_us = (raw_est & 0x00FF_FFFF_FFFF) | 1;
+    let (micro_batches, per_batch_us) = split_dispatch_micro_batches(est_us);
+    assert!(micro_batches >= 1);
+    assert!(per_batch_us >= 1);
+    assert!(per_batch_us <= ROOFLINE_MAX_DISPATCH_US);
+    assert!(u128::from(micro_batches) * u128::from(per_batch_us) >= u128::from(est_us));
 }

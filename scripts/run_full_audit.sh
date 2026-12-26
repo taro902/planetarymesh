@@ -40,7 +40,7 @@ if command -v naga >/dev/null 2>&1; then
         naga "$rel"
         WGSL_COUNT=$((WGSL_COUNT + 1))
     done < <(find "$REPO_ROOT" -type f -name '*.wgsl' -not -path '*/target/*' -not -path '*/node_modules/*' | sort)
-    test "$WGSL_COUNT" -eq 46
+    test "$WGSL_COUNT" -eq 47
 else
     handle_missing_tool NAGA
 fi
@@ -48,6 +48,7 @@ fi
 if command -v zig >/dev/null 2>&1; then
     (cd crypto-zig && zig build test)
     zig test crypto-zig/src/kem/ml_kem_768_fips203.zig
+    zig test crypto-zig/src/kem/pq_epoch_ratchet.zig
 else
     handle_missing_tool ZIG
 fi
@@ -70,7 +71,7 @@ if command -v coqc >/dev/null 2>&1; then
         coqc -Q specs/coq PlanetaryMeshCrypto "$rel"
         COQ_COUNT=$((COQ_COUNT + 1))
     fi
-    test "$COQ_COUNT" -eq 15
+    test "$COQ_COUNT" -eq 16
 else
     handle_missing_tool COQC
 fi
@@ -86,7 +87,7 @@ if command -v lake >/dev/null 2>&1; then
         (cd "$REPO_ROOT/specs/lean4" && lake env lean "$lean_file")
         LEAN_COUNT=$((LEAN_COUNT + 1))
     done < <(find "$REPO_ROOT/specs/lean4" -type f -name '*.lean' -not -path '*/.lake/*' | sort)
-    test "$LEAN_COUNT" -eq 31
+    test "$LEAN_COUNT" -eq 33
 else
     handle_missing_tool LAKE
 fi
@@ -102,7 +103,7 @@ if command -v proverif >/dev/null 2>&1; then
         fi
         PV_COUNT=$((PV_COUNT + 1))
     done < <(find "$REPO_ROOT/specs/proverif" -type f -name '*.pv' | sort)
-    test "$PV_COUNT" -eq 15
+    test "$PV_COUNT" -eq 16
 else
     handle_missing_tool PROVERIF
 fi
@@ -118,7 +119,7 @@ if command -v tlc >/dev/null 2>&1; then
         fi
         TLA_COUNT=$((TLA_COUNT + 1))
     done < <(find "$REPO_ROOT/specs/tla" -type f -name '*.tla' | sort)
-    test "$TLA_COUNT" -eq 15
+    test "$TLA_COUNT" -eq 16
 else
     handle_missing_tool TLC
 fi
@@ -131,7 +132,7 @@ if command -v quint >/dev/null 2>&1; then
         quint run --max-samples=200 --max-steps=40 --invariant=invAll "$rel"
         QNT_COUNT=$((QNT_COUNT + 1))
     done < <(find "$REPO_ROOT/specs/quint" -type f -name '*.qnt' | sort)
-    test "$QNT_COUNT" -eq 12
+    test "$QNT_COUNT" -eq 13
 else
     handle_missing_tool QUINT
 fi
@@ -143,7 +144,7 @@ if command -v verus >/dev/null 2>&1; then
         verus --crate-type=lib "$rel"
         VERUS_COUNT=$((VERUS_COUNT + 1))
     done < <(find "$REPO_ROOT" -type f -name 'verus_*.rs' -not -path '*/target/*' | sort)
-    test "$VERUS_COUNT" -eq 21
+    test "$VERUS_COUNT" -eq 23
 else
     handle_missing_tool VERUS
 fi
@@ -192,4 +193,4 @@ else
     handle_missing_tool CC
 fi
 
-echo "AUDIT_V1_COMPLETE skipped=${SKIP_COUNT} provers=132 easycrypt=1 wgsl=46 fmea=46 wasm_exports=67 docs=19"
+echo "AUDIT_V1_2_COMPLETE skipped=${SKIP_COUNT} provers=140 easycrypt=1 wgsl=47 fmea=54 wasm_exports=73 docs=19"

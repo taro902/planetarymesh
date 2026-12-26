@@ -217,13 +217,99 @@ def check_mlkem768_barrett_montgomery() -> None:
         raise AssertionError("SHA3-256 sanity failed")
 
 
+def check_zk_sumcheck_and_fp61_fermat_inv() -> None:
+    p2 = P61 * P61
+    for v in range(1, 21):
+        if not ((1 + 3 * v) * (1 << 100) < p2):
+            raise AssertionError(f"Soundness budget failed at v={v}")
+        inv2v = pow(1 << v, P61 - 2, P61)
+        if ((1 << v) * inv2v) % P61 != 1:
+            raise AssertionError(f"2^v inverse failed at v={v}")
+    for z in (1, 2, 7, (1 << 32) - 1, P61 - 1, P61 // 2):
+        inv = pow(z, P61 - 2, P61)
+        if (z * inv) % P61 != 1:
+            raise AssertionError(f"Fermat inverse mismatch for z={z}")
+    if pow(0, P61 - 2, P61) != 0:
+        raise AssertionError("Zero inverse must return zero")
+
+
+def balanced_base16_py(val: int) -> list[int]:
+    digits: list[int] = []
+    cur = val
+    for _ in range(4):
+        rem = cur & 15
+        if rem >= 8:
+            rem -= 16
+        digits.append(rem)
+        cur = (cur - rem) // 16
+    if cur != 0:
+        raise AssertionError(f"balanced_base16 residual {cur} for {val}")
+    return digits
+
+
+def ge_parity_py(p_gb_bps: int, p_bg_bps: int) -> int:
+    import math
+    pgb = max(0, min(10000, p_gb_bps))
+    pbg = max(500, min(10000, p_bg_bps))
+    denom = pgb + pbg
+    pi_b = (pgb * 10000) // denom
+    mean_loss = (64 * pi_b + 9999) // 10000
+    var_scaled = 64 * pi_b * (10000 - pi_b)
+    std_loss = (math.isqrt(var_scaled) + 9999) // 10000
+    raw = mean_loss + 4 * std_loss
+    return max(4, min(64, raw))
+
+
+def check_balanced_base16_and_ge_fec() -> None:
+    if 16 * 16 * 8 != 2048 or not (2048 < 16383):
+        raise AssertionError("LatticeFold+ norm slack constant mismatch")
+    for val in range(-16383, 16384):
+        digits = balanced_base16_py(val)
+        rec = 0
+        mult = 1
+        for d in digits:
+            if not (-8 <= d <= 7):
+                raise AssertionError(f"Digit out of [-8, 7]: {d}")
+            rec += d * mult
+            mult *= 16
+        if rec != val:
+            raise AssertionError(f"Balanced base-16 mismatch: {rec} != {val}")
+    if ge_parity_py(0, 5000) != 4:
+        raise AssertionError("Gilbert-Elliott clean parity != 4")
+    r_burst = ge_parity_py(300, 700)
+    if not (36 <= r_burst <= 64):
+        raise AssertionError(f"Gilbert-Elliott burst parity out of [36,64]: {r_burst}")
+
+
+def check_pq_ratchet_domain_sep() -> None:
+    tr0 = bytes(32)
+    ck0 = bytes([0x11]) * 32
+    ep = (1).to_bytes(8, "big")
+    nonce = bytes([0x22]) * 16
+    ct_ok = bytes([0x33]) * 1088
+    ct_bad = bytes([0x32]) + ct_ok[1:]
+    ss_ok = bytes([0x44]) * 32
+    ss_bad = bytes([0x45]) * 32
+    tr_ok = hashlib.sha3_256(b"PM-PQRATCHET-TR-v1.2" + tr0 + ep + nonce + ct_ok).digest()
+    tr_bad = hashlib.sha3_256(b"PM-PQRATCHET-TR-v1.2" + tr0 + ep + nonce + ct_bad).digest()
+    okm_ok = hashlib.shake_256(b"PM-PQRATCHET-KDF-v1.2" + ck0 + ss_ok + tr_ok).digest(64)
+    okm_bad = hashlib.shake_256(b"PM-PQRATCHET-KDF-v1.2" + ck0 + ss_bad + tr_bad).digest(64)
+    if tr_ok == tr_bad or okm_ok[:32] == okm_bad[:32] or okm_ok[32:] == okm_bad[32:]:
+        raise AssertionError("PQ ratchet domain separation failed")
+
+
 def run_optional_zig_cross_check(repo_root: Path) -> str:
     zig_bin = shutil.which("zig")
     zig_src = repo_root / "crypto-zig" / "src" / "kem" / "ml_kem_768_fips203.zig"
+    ratchet_src = repo_root / "crypto-zig" / "src" / "kem" / "pq_epoch_ratchet.zig"
     if zig_bin and zig_src.exists():
         res = subprocess.run([zig_bin, "test", str(zig_src)], capture_output=True, text=True)
         if res.returncode != 0:
             raise RuntimeError(f"Zig ML-KEM-768 test failed: {res.stderr}")
+        if ratchet_src.exists():
+            res2 = subprocess.run([zig_bin, "test", str(ratchet_src)], capture_output=True, text=True)
+            if res2.returncode != 0:
+                raise RuntimeError(f"Zig PQ ratchet test failed: {res2.stderr}")
         return "zig_live_pass"
     return "python_ref_only"
 
@@ -235,9 +321,13 @@ def main() -> int:
     check_q824_sinkhorn_and_tree_specdec()
     check_fp61_ext2_ntt_and_whir()
     check_mlkem768_barrett_montgomery()
+    check_zk_sumcheck_and_fp61_fermat_inv()
+    check_balanced_base16_and_ge_fec()
+    check_pq_ratchet_domain_sep()
     zig_mode = run_optional_zig_cross_check(repo_root)
     print(
-        f"DIFFERENTIAL_ORACLE_0BIT_PASS rns=4/5/8 ternary=243+81 q824=454x whir=exact mlkem768=exact zig={zig_mode}"
+        f"DIFFERENTIAL_ORACLE_0BIT_PASS rns=4/5/8 ternary=243+81 q824=454x whir=exact "
+        f"mlkem768=exact zksc=v20 lf16=b16 ge_fec=exact pq_ratchet=domain_sep zig={zig_mode}"
     )
     return 0
 

@@ -22,6 +22,7 @@ std::unique_ptr<mlir::Pass> createBlockedEllpackSparsePass();
 std::unique_ptr<mlir::Pass> createWavefrontBvhCompactionPass();
 std::unique_ptr<mlir::Pass> createVirtualPadTo64AlignmentPass();
 std::unique_ptr<mlir::Pass> createRegisterPressureOccupancyPass();
+std::unique_ptr<mlir::Pass> createAffineDependenceValidatorPass();
 
 #define GEN_PASS_REGISTRATION
 #include "PmGir/Transforms/Passes.h.inc"
