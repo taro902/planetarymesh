@@ -57,7 +57,7 @@ fn proof_mobile_tbdr_schedule_never_exceeds_shared_or_regs() {
 }
 
 #[kani::proof]
-#[kani::solver(z3)]
+#[kani::solver(cadical)]
 fn proof_roofline_tile_smem_and_4wide_bounds() {
     let dims: [u32; 8] = [1, 16, 63, 64, 128, 512, 1024, 4096];
     let im: usize = usize::from(kani::any::<u8>() & 7);

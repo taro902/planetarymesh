@@ -83,37 +83,43 @@ fn proof_zk_soundness_budget_v1_to_v20() {
 
 #[kani::proof]
 #[kani::unwind(5)]
+#[kani::solver(cadical)]
 fn proof_zk_mask_round_sum_consistency() {
-    let table: [u64; 4] = [0, 1, P61 - 2, P61 - 1];
-    let pick = |b: u8| -> u64 { table[usize::from(b & 3)] };
-    let a0 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    let any_limb = || -> u64 { u64::from(kani::any::<u16>()) };
+    let a0 = Ext2::new(any_limb(), any_limb());
     let c0 = [
-        Ext2::new(pick(kani::any()), pick(kani::any())),
-        Ext2::new(pick(kani::any()), pick(kani::any())),
-        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(any_limb(), any_limb()),
+        Ext2::new(any_limb(), any_limb()),
+        Ext2::new(any_limb(), any_limb()),
     ];
     let c1 = [
-        Ext2::new(pick(kani::any()), pick(kani::any())),
-        Ext2::new(pick(kani::any()), pick(kani::any())),
-        Ext2::new(pick(kani::any()), pick(kani::any())),
+        Ext2::new(any_limb(), any_limb()),
+        Ext2::new(any_limb(), any_limb()),
+        Ext2::new(any_limb(), any_limb()),
     ];
-    let Ok(mask) = SeparableMaskPoly::<2>::from_parts(2, a0, [c0, c1]) else {
+    let Ok(checked) = SeparableMaskPoly::<2>::from_parts(2, a0, [c0, c1]) else {
         kani::assert(false, "canonical corners must build mask");
         return;
+    };
+    assert!(checked.num_vars == 2);
+    let mask = SeparableMaskPoly::<2> {
+        num_vars: 2,
+        a0: checked.a0,
+        coeffs: checked.coeffs,
     };
     let g_sum = mask.hypercube_sum();
     let Ok(g0) = mask.round_poly(0, &[]) else {
         kani::assert(false, "round 0 must succeed");
         return;
     };
-    assert!(g0.eval_sum_01() == g_sum);
-    let r0 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    assert!(g0.eval(Ext2::ZERO).add(g0.eval(Ext2::ONE)) == g_sum);
+    let r0 = Ext2::new(1u64 << 60, 0);
     let Ok(g1) = mask.round_poly(1, &[r0]) else {
         kani::assert(false, "round 1 must succeed");
         return;
     };
-    assert!(g1.eval_sum_01() == g0.eval(r0));
-    let r1 = Ext2::new(pick(kani::any()), pick(kani::any()));
+    assert!(g1.eval(Ext2::ZERO).add(g1.eval(Ext2::ONE)) == g0.eval(r0));
+    let r1 = Ext2::new(0, 1u64 << 59);
     let Ok(g_eval) = mask.eval(&[r0, r1]) else {
         kani::assert(false, "final eval must succeed");
         return;

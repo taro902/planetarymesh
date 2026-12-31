@@ -139,11 +139,13 @@ pub proof fn lemma_roofline_denominators_nonzero(
         requires
             c.bm > 0nat,
             c.bk > 0nat,
+            a == c.bm * c.bk,
     ;
     assert(b > 0nat) by (nonlinear_arith)
         requires
             c.bk > 0nat,
             c.bn > 0nat,
+            b == c.bk * c.bn,
     ;
     let smem: nat = (a + b) * elem_bytes;
     assert(smem > 0nat) by (nonlinear_arith)
@@ -151,6 +153,7 @@ pub proof fn lemma_roofline_denominators_nonzero(
             a > 0nat,
             b > 0nat,
             elem_bytes > 0nat,
+            smem == (a + b) * elem_bytes,
     ;
     assert(smem == smem_bytes_spec(c, elem_bytes));
     assert(peak_gflops_q16 * 1000nat > 0nat) by (nonlinear_arith)

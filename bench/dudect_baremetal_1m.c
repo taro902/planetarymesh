@@ -157,7 +157,7 @@ int main(void) {
             uint16_t rv = (uint16_t)(xorshift64(&rng) & 0xFFFFu);
             rand_poly[k] = (int16_t)rv;
             uint16_t fv = (uint16_t)fixed_poly[k];
-            work_poly[k] = (int16_t)((fv & (uint16_t)(~mask)) | (rv & mask));
+            work_poly[k] = (int16_t)((fv & (uint16_t)(~mask)) | ((uint16_t)rand_poly[k] & mask));
         }
         uint8_t rb = (uint8_t)((xorshift64(&rng) & 0xFEu) | 1u);
         uint8_t m8 = (uint8_t)(0u - cls);
