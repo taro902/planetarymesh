@@ -20,10 +20,15 @@ All runtime components contain zero trackers, zero cookies, and are published by
 
 ## Navigating the Scientific WebGPU Cockpit
 
-The cockpit is lazy-loaded under a 48 KiB Brotli-11 ceiling, consumes exactly 300 microseconds of GPU time per frame (1.80 percent at 60 Hz), and drops to 0 microseconds whenever the browser tab is hidden.
+The cockpit is lazy-loaded under a 48 KiB Brotli-11 ceiling (46,292 bytes measured), caps GPU time at 300 microseconds per frame (1.80 percent at 60 Hz), and drops to 0 microseconds whenever the browser tab is hidden. Three topbar indicators confirm `COOP/COEP`, `SAB 5.1 MiB`, and `WASM 73 fn`.
 
-- Keys 1 through 5: switch across the five instrumentation lenses (Cluster Overview, DAG-BFT and FROST Quorum, Sparse MoE 64-Expert and Zero-Bubble Pipeline, MPC-RSS and Recursive Epoch IVC, and OPFS Storage and VRAM).
-- Key P: smoothly morph between 3D Globe and 2D Equal-Earth projection.
+- Keys 1 through 5: switch across the five studio lenses (Poincare, Earth, LatticeFold+, SAB Bus, and Chaos).
+- Key A: cycle between `OPT`, `ASCII`, and `SPLIT` viewport modes.
+- Key T: cycle between `Studio Dark`, `Studio Light`, and `Gruvbox` themes.
+- Key V: open the `WASM` inspector tab and run the live `Verify Suite` backed by `73` WASM C-ABI exports (ZK-Sumcheck, LatticeFold16, PQ-Ratchet clean/tamper toggle, 128-byte RLN Slashing Receipt, Gilbert-Elliott FEC, and Roofline `<= 300 us` tile selection).
+- Key F: inject a WASM-contained fault and inspect the persistent `FNV64=` digest and `Export JSON` control in the Flight Recorder.
+- Key K: toggle the stage command drawer.
+- Key P: smoothly morph between the Spherical Orbital Globe and the flat 2D Equal-Earth projection.
 - Key R: reset camera orbit and zoom to default coordinates.
 - Spacebar: immediately pause or resume all local compute work.
 - Language selector in the top bar: live switching across Indonesian, English, Simplified Chinese, Japanese, Spanish, and German.
@@ -40,8 +45,9 @@ Use the Local Device Safety Caps panel in the right sidebar to enforce strict lo
 
 ## Privacy and Cryptographic Integrity
 
-- Confidential inference protects both user prompts and model weights using 3-Party Replicated Secret Sharing (RSS) with active SPDZ MAC authentication so no single compromised browser learns raw prompt or weight data.
-- Every returned compute slice is verified algebraically; corrupted responses trigger immediate rejection and reputation cliff-slashing to zero.
+- Confidential inference protects user prompts and model weights using 3-Party Replicated Secret Sharing (RSS), active SPDZ MAC authentication, and the constant-time Dual-PRF ML-KEM-768 epoch ratchet (1,120-byte payload with implicit rejection and post-compromise secrecy) so no single compromised browser learns raw prompt or weight data.
+- Every returned compute slice is verified algebraically; double-signaling within an epoch produces a verifiable 128-byte RLN Slashing Receipt (`PMSL`) for automatic DAG quarantine.
+- Release `v1.2.0` is backed by 140/140 Machine-Checked formal proof artifacts across seven provers (plus 1 structurally audited EasyCrypt specification), 54/54 Chaos FMEA scenarios, and a deterministic offline attestation bundle.
 - Strict anonymous operation enforces zero accounts, zero analytics beacons, and zero personal telemetry.
 
 ## Troubleshooting

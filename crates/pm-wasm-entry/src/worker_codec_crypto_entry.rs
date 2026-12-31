@@ -1,8 +1,12 @@
 use pm_abi::{
     RLNC_CIPHERTEXT_BYTES, RLNC_COEFFS_BYTES, RLNC_HM_MAC_BYTES, WIRE_MAX_PAYLOAD_BYTES,
 };
-use pm_fec_transport::{HM_MAC_KEY_LEN, verify_hm_mac_128};
-use pm_numerics::{PRIME_COUNT, reconstruct_signed};
+use pm_fec_transport::HM_MAC_KEY_LEN;
+#[cfg(not(pm_crypto_linked))]
+use pm_fec_transport::verify_hm_mac_128;
+use pm_numerics::PRIME_COUNT;
+#[cfg(not(pm_crypto_linked))]
+use pm_numerics::reconstruct_signed;
 use pm_opfs_dag::{BLAKE3_DIGEST_BYTES, blake3_hash_leaf_chunk};
 use pm_verify_adversarial::{DefconCircuitBreaker, DefconLevel, PeerReputation};
 

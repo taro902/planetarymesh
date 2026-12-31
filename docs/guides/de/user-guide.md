@@ -20,10 +20,15 @@ Das System enthält keinerlei Tracking-Skripte oder Analyse-Cookies und wird unt
 
 ## Bedienung des Wissenschaftlichen WebGPU-Cockpits
 
-Das Cockpit wird innerhalb einer Obergrenze von 48 KiB (Brotli-11) verzögert geladen, nutzt exakt 300 Mikrosekunden GPU-Zeit pro Bild (1,80 Prozent bei 60 Hz) und sinkt bei verdecktem Tab sofort auf 0 Mikrosekunden.
+Das Cockpit wird innerhalb einer Obergrenze von 48 KiB (Brotli-11, gemessen 46.292 Byte) verzögert geladen, nutzt höchstens 300 Mikrosekunden GPU-Zeit pro Bild (1,80 Prozent bei 60 Hz) und sinkt bei verdecktem Tab sofort auf 0 Mikrosekunden. In der oberen Leiste bestätigen drei Statusanzeigen `COOP/COEP`, `SAB 5.1 MiB` und `WASM 73 fn`.
 
-- Tasten 1 bis 5: Wechsel zwischen den fünf Analyse-Linsen (Cluster-Übersicht, DAG-BFT und FROST Quorum, Sparse MoE mit 64 Experten und Zero-Bubble-Pipeline, MPC-RSS und rekursives IVC sowie OPFS-Speicher und VRAM).
-- Taste P: stufenloser Übergang zwischen 3D-Globus und 2D-Equal-Earth-Projektion.
+- Tasten 1 bis 5: Wechsel zwischen den fünf Analyse-Linsen (Poincaré, Erde, LatticeFold+, SAB Bus und Chaos).
+- Taste A: wechselt zwischen den Ansichtsmodi `OPT`, `ASCII` und `SPLIT`.
+- Taste T: wechselt zwischen den Farbschemata `Studio Dark`, `Studio Light` und `Gruvbox`.
+- Taste V: öffnet die `WASM`-Ansicht und startet die interaktive `Verify Suite` über die `73` WASM-C-ABI-Exporte (einschließlich ZK-Sumcheck, LatticeFold16, PQ-Ratchet mit Umschalter für intakte und manipulierte Pakete, `128`-Byte-RLN-Slashing-Beleg, Gilbert-Elliott-FEC und Roofline-Kachelwahl bis `300 us`).
+- Taste F: löst einen lokal im WASM gekapselten Testfehler aus, um den `FNV64=`-Prüfwert und den `Export JSON`-Abruf im Flugschreiber zu prüfen.
+- Taste K: öffnet oder schließt die Befehlsleiste der Bühne.
+- Taste P: stufenloser Übergang zwischen sphärischem Orbitalglobus und ebener Equal-Earth-Projektion (2D).
 - Taste R: setzt Kamera-Drehung und Zoom auf die Ausgangsposition zurück.
 - Leertaste: pausiert oder startet die gesamte lokale Rechenlast augenblicklich.
 - Sprachwahl oben rechts: sofortiger Wechsel zwischen Indonesisch, Englisch, Chinesisch, Japanisch, Spanisch und Deutsch.
@@ -40,8 +45,9 @@ Im rechten Bedienfeld legen Sie verbindliche Hardware-Obergrenzen für Ihr eigen
 
 ## Datenschutz und Kryptografische Integrität
 
-- Vertrauliche Inferenz schützt Nutzereingaben und Modellgewichte mittels 3-Parteien-Replicated-Secret-Sharing (RSS) und aktiver SPDZ-MAC-Prüfung, sodass kein einzelner kompromittierter Browser Klartextdaten auslesen kann.
-- Jedes Rechenergebnis wird algebraisch geprüft; manipulierte Antworten führen zur sofortigen Ablehnung und zur Herabstufung der Reputation auf null.
+- Vertrauliche Inferenz schützt Nutzereingaben und Modellgewichte mittels 3-Parteien-Replicated-Secret-Sharing (RSS), aktiver SPDZ-MAC-Prüfung und des konstantzeitigen Dual-PRF-ML-KEM-768-Epochen-Ratchets (`1.120`-Byte-Nutzlast mit impliziter Ablehnung und Post-Compromise-Sicherheit), sodass kein einzelner kompromittierter Browser Klartextdaten auslesen kann.
+- Jedes Rechenergebnis wird algebraisch geprüft; wiederholtes Doppel-Signalisieren in derselben Epoche erzeugt einen `128`-Byte-RLN-Slashing-Beleg (`PMSL`) zur automatischen Quarantäne im DAG.
+- Das Release `v1.2.0` ist durch `140/140` maschinell geprüfte formale Beweisdateien über sieben Verifizierer (plus eine strukturell geprüfte EasyCrypt-Spezifikation), `54/54` Chaos-FMEA-Szenarien und ein deterministisches Offline-Attestierungspaket abgesichert.
 - Strikte Anonymität schließt Benutzerkonten, Telemetrie-Tracker und personenbezogene Daten vollständig aus.
 
 ## Fehlerbehebung

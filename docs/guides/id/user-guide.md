@@ -20,10 +20,15 @@ Seluruh kode inti bebas pelacak, bebas cookie pelacakan, dan dipublikasikan oleh
 
 ## Menggunakan Kokpit Ilmiah WebGPU
 
-Kokpit ilmiah dimuat secara malas (lazy-load) dengan anggaran maksimum 300 mikrodetik per frame (1,80 persen pada 60 Hz) dan otomatis berhenti ke 0 mikrodetik saat tab disembunyikan.
+Kokpit ilmiah dimuat secara malas (lazy-load) dengan batas 48 KiB Brotli-11 (terukur 46.292 byte), anggaran maksimum 300 mikrodetik per frame (1,80 persen pada 60 Hz), dan otomatis berhenti ke 0 mikrodetik saat tab disembunyikan. Tiga indikator di bilah atas mengonfirmasi `COOP/COEP`, `SAB 5.1 MiB`, dan `WASM 73 fn`.
 
-- Tombol 1 hingga 5: berpindah di antara lima lensa ilmiah (Ringkasan Klaster, Kuorum DAG-BFT dan FROST, Sparse MoE 64-Expert dan Pipeline Zero-Bubble, Kriptografi MPC-RSS dan IVC Rekursif, serta OPFS dan VRAM).
-- Tombol P: beralih halus antara proyeksi 3D Globe dan 2D Equal-Earth.
+- Tombol 1 hingga 5: berpindah di antara lima lensa studio (Poincare, Bumi, LatticeFold+, SAB Bus, dan Chaos).
+- Tombol A: berganti mode tampilan `OPT`, `ASCII`, dan `SPLIT`.
+- Tombol T: berganti tema `Studio Dark`, `Studio Light`, dan `Gruvbox`.
+- Tombol V: membuka tab `WASM` dan menjalankan `Verify Suite` langsung pada `73` ekspor C-ABI WASM (ZK-Sumcheck, LatticeFold16, PQ-Ratchet dengan sakelar bersih atau rusak, tanda terima slashing RLN 128 byte, FEC Gilbert-Elliott, dan pemilihan tile Roofline `<= 300 us`).
+- Tombol F: menyuntikkan gangguan uji terkendali di WASM untuk memeriksa digest `FNV64=` serta tombol `Export JSON` pada Flight Recorder.
+- Tombol K: membuka atau menutup laci perintah panggung.
+- Tombol P: beralih halus antara proyeksi Bola Dunia Orbital Sferis dan peta datar 2D Equal-Earth.
 - Tombol R: mengembalikan kamera ke posisi bawaan.
 - Tombol Spasi: menjeda atau melanjutkan seluruh komputasi lokal secara instan.
 - Pemilih Bahasa di pojok kanan atas: mengganti bahasa antarmuka secara langsung antara Bahasa Indonesia, Inggris, Mandarin, Jepang, Spanyol, dan Jerman.
@@ -40,8 +45,9 @@ Panel Batas Keselamatan Perangkat di bilah kanan memungkinkan Anda mengunci bata
 
 ## Privasi dan Keamanan Data
 
-- Prompt pengguna dan bobot model sensitif diproses melalui protokol 3-Party RSS dan SPDZ MPC sehingga tidak ada satu peramban pun yang dapat membaca data mentah.
-- Seluruh hasil komputasi diverifikasi secara matematis dan kriptografis; perangkat yang mengirimkan hasil korup akan langsung diputus dan reputasinya diturunkan ke nol.
+- Prompt pengguna dan bobot model sensitif diproses melalui protokol 3-Party RSS, autentikasi SPDZ MAC aktif, dan ratchet epoch Dual-PRF ML-KEM-768 waktu konstan (payload 1.120 byte dengan penolakan implisit dan keamanan pascakompromi) sehingga tidak ada satu peramban pun yang dapat membaca data mentah.
+- Seluruh hasil komputasi diverifikasi secara matematis dan kriptografis; pensinyalan ganda pada satu epoch menghasilkan tanda terima slashing RLN 128 byte (`PMSL`) untuk karantina otomatis di DAG.
+- Rilis `v1.2.0` didukung `140/140` berkas pembuktian formal terverifikasi mesin pada tujuh pembukti (ditambah `1` spesifikasi EasyCrypt audit struktural), `54/54` skenario Chaos FMEA, serta bundel atestasi deterministik luring.
 - Tidak ada akun pribadi, tidak ada telemetri pemasaran, dan tidak ada pengumpulan identitas pengguna.
 
 ## Pemecahan Masalah
